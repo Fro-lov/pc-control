@@ -251,7 +251,7 @@
           <span class="dot" id="connDot"></span>
           <h1>PC Control</h1>
         </div>
-        <span class="ver-pill" id="verBadge">v--</span>
+        <button type="button" class="ver-pill" id="verBadge" onclick="checkUpdatesNow()" style="cursor:pointer;min-height:auto" title="Проверить обновления">v--</button>
       </div>
     </div>
     <div class="uptime-box">
@@ -791,6 +791,26 @@ async function copyLocalClip() {
   const el = document.getElementById('clipText');
   try { await navigator.clipboard.writeText(el.value); showMsg('Скопировано в буфер телефона'); }
   catch (e) { el.select(); document.execCommand('copy'); showMsg('Скопировано'); }
+}
+
+async function checkUpdatesNow() {
+  showMsg('Проверяю обновления...');
+  try {
+    const r = await apiFetch('/api/update/check', { method: 'POST' });
+    if (!r.ok) return;
+    const up = await r.json();
+    if (up.update_available) {
+      document.getElementById('updateBanner').style.display = 'block';
+      document.getElementById('updateText').textContent = `Доступна версия v${up.latest_version}`;
+      document.getElementById('msg').style.display = 'none';
+    } else if (up.status === 'error') {
+      showMsg('Ошибка проверки обновлений: ' + (up.error || 'неизвестно'));
+    } else {
+      showMsg(`Установлена актуальная версия v${up.current_version}`);
+    }
+  } catch (e) {
+    showMsg('Не удалось проверить обновления');
+  }
 }
 
 async function refreshStats() {

@@ -1,7 +1,7 @@
 use crate::config::{constant_time_eq, generate_token, save_config, DeviceEntry, ModulesConfig, SharedState};
 use crate::tray::show_balloon;
 use crate::ui::{render_qr_page, DASHBOARD_HTML, LOGIN_HTML};
-use crate::updater::{download_and_install, parse_semver, UpdateState, CURRENT_VERSION};
+use crate::updater::{check_for_updates, download_and_install, parse_semver, UpdateState, CURRENT_VERSION};
 use crate::win_api::{
     capture_screen, collect_start_apps, default_app_icon_png, enum_visible_windows,
     extract_icon_png, get_clipboard_text, get_router_net_info, is_autostart_enabled,
@@ -781,6 +781,11 @@ fn handle_request(
                 }),
                 vec![],
             );
+        }
+        (Method::Post, "/api/update/check") => {
+            check_for_updates(&state);
+            let up = state.update.lock().unwrap().clone();
+            send_json(req, 200, &up, vec![]);
         }
         (Method::Post, "/api/update") => {
             let st = Arc::clone(&state);
