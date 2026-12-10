@@ -38,6 +38,8 @@ pub struct DeviceEntry {
     pub token: String,
     pub last_ip: Option<String>,
     pub last_seen_unix: Option<u64>,
+    #[serde(default)]
+    pub created_at_unix: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

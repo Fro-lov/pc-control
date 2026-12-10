@@ -1,6 +1,6 @@
 [package]
 name = "pc-control"
-version = "0.1.4"
+version = "0.1.5"
 edition = "2021"
 description = "Lightweight local HTTP remote control for Windows PC with tray icon, QR login, and modular dashboard"
 

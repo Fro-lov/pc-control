@@ -187,7 +187,8 @@ pub fn render_qr_page(
     1. Отсканируйте QR-код камерой телефона (в домашнем Wi-Fi) и откройте ссылку в <b>Google Chrome</b>.<br>
     2. Вход выполнится автоматически — токен сохранится в защищённую <b>HttpOnly cookie</b>.<br>
     3. Страница <code>/qr</code> доступна только локально с этого ПК (<code>127.0.0.1</code>).<br>
-    4. Токен для ручного ввода: <code>{token_html}</code>
+    4. Если Windows спросила разрешение на доступ к сети — выберите <b>Частные сети</b> и нажмите Разрешить.<br>
+    5. Токен для ручного ввода: <code>{token_html}</code>
   </div>
   {device_block}
   {main_card}
@@ -318,8 +319,13 @@ pub const DASHBOARD_HTML: &str = r###"<!doctype html>
   .brand { display: flex; align-items: center; gap: 10px; }
   .dot {
     width: 10px; height: 10px; border-radius: 50%; background: var(--ok);
-    box-shadow: 0 0 0 3px rgba(46,160,67,.2);
+    box-shadow: 0 0 0 3px rgba(46,160,67,.2); transition: background .2s, box-shadow .2s;
   }
+  .dot.offline {
+    background: var(--danger);
+    box-shadow: 0 0 0 3px rgba(217,56,58,.25);
+  }
+  button:disabled { opacity: .45; cursor: not-allowed; pointer-events: none; }
   h1 { font-size: 18px; margin: 0; font-weight: 700; letter-spacing: -.01em; }
   .pill {
     font-size: 12px; color: var(--muted); background: var(--card);
@@ -463,7 +469,7 @@ pub const DASHBOARD_HTML: &str = r###"<!doctype html>
 <body>
   <header>
     <div class="brand">
-      <span class="dot"></span>
+      <span class="dot" id="connDot"></span>
       <h1>PC Control</h1>
       <span class="pill" id="verBadge">v--</span>
     </div>
@@ -510,7 +516,7 @@ pub const DASHBOARD_HTML: &str = r###"<!doctype html>
       </div>
     </div>
     <div class="row" style="margin-top:10px">
-      <button onclick="refreshStats()">Обновить</button>
+      <button id="refreshBtn" onclick="refreshStats()">Обновить</button>
     </div>
   </div>
 
@@ -733,6 +739,17 @@ async function triggerUpdate() {
   }
 }
 
+function setOnlineState(online) {
+  const dot = document.getElementById('connDot');
+  dot.classList.toggle('offline', !online);
+  document.querySelectorAll('button').forEach(b => {
+    if (b.id !== 'refreshBtn') b.disabled = !online;
+  });
+  if (!online) {
+    showMsg('Нет связи с ПК (компьютер выключен или пропал Wi-Fi)');
+  }
+}
+
 function renderDevices(devices, isLocal) {
   const addBtn = document.getElementById('addDevBtn');
   const box = document.getElementById('devicesBox');
@@ -741,21 +758,34 @@ function renderDevices(devices, isLocal) {
     box.innerHTML = '<div class="stat-sub">Пока нет добавленных устройств</div>';
     return;
   }
-  box.innerHTML = devices.map(dev => {
+  let html = devices.map(dev => {
     const seen = dev.last_seen_unix ? new Date(dev.last_seen_unix * 1000).toLocaleString() : 'ещё не входило';
     const sub = `${dev.last_ip || 'IP неизвестен'} · ${seen}`;
+    const curBadge = dev.is_current ? '<span class="badge" style="background:#1a472a;color:#56d364">это устройство</span>' : '';
     const delBtn = isLocal ? `<button class="btn-xs btn-danger" onclick="removeDevice('${esc(dev.id)}')">✕</button>` : '';
     const qrBtn = isLocal ? `<button class="btn-xs" onclick="location.href='/qr?device=${encodeURIComponent(dev.id)}'">QR</button>` : '';
     return `
       <div class="app-item">
         <div class="app-info">
-          <div class="app-name">${esc(dev.name)}</div>
+          <div class="app-name">${esc(dev.name)}${curBadge}</div>
           <div class="app-sub">${esc(sub)}</div>
         </div>
         ${qrBtn}
         ${delBtn}
       </div>`;
   }).join('');
+  if (devices.some(d => d.is_current)) {
+    html += `<div class="row" style="margin-top:8px"><button class="btn-danger" onclick="unlinkSelf()">Отвязать этот телефон</button></div>`;
+  }
+  box.innerHTML = html;
+}
+
+async function unlinkSelf() {
+  if (!confirm('Отвязать это устройство от ПК и выйти?')) return;
+  try {
+    const r = await apiFetch('/api/devices/unlink', { method: 'POST' });
+    if (r.ok) location.replace('/login');
+  } catch (e) {}
 }
 
 async function addDevicePrompt() {
@@ -903,7 +933,8 @@ async function copyLocalClip() {
 async function refreshStats() {
   try {
     const r = await apiFetch('/api/stats');
-    if (!r.ok) return;
+    if (!r.ok) { setOnlineState(false); return; }
+    setOnlineState(true);
     const d = await r.json();
     if (d.version) document.getElementById('verBadge').textContent = 'v' + d.version;
     if (d.modules) applyModulesUI(d.modules, d.auto_update, d.autostart, d.open_on_start_with_devices);
@@ -945,7 +976,9 @@ async function refreshStats() {
     if (d.power_pending) {
       showMsg(`Активен таймер (${d.power_pending}): осталось ${fmtRem(d.power_remaining_sec)}.`);
     }
-  } catch (e) {}
+  } catch (e) {
+    setOnlineState(false);
+  }
 }
 
 let lastShotUrl = null;

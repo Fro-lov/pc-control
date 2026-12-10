@@ -51,6 +51,7 @@ struct DeviceView {
     name: String,
     last_ip: Option<String>,
     last_seen_unix: Option<u64>,
+    is_current: bool,
 }
 
 #[derive(Serialize)]
@@ -203,21 +204,51 @@ fn make_session_cookie(token: &str) -> Header {
     )
 }
 
-fn validate_token_and_touch(state: &SharedState, provided: &str, remote_ip: IpAddr) -> Option<String> {
-    let mut cfg = state.cfg.lock().unwrap();
-    if constant_time_eq(provided, &cfg.token) {
-        return Some(cfg.token.clone());
-    }
-    let now_unix = std::time::SystemTime::now()
+fn clear_session_cookie() -> Header {
+    header(
+        "Set-Cookie",
+        &format!("{}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0", COOKIE_NAME),
+    )
+}
+
+fn now_unix_sec() -> u64 {
+    std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
-        .unwrap_or(0);
+        .unwrap_or(0)
+}
+
+fn cleanup_stale_devices(cfg: &mut crate::config::AppConfig) -> bool {
+    let now = now_unix_sec();
+    let before = cfg.devices.len();
+    cfg.devices.retain(|d| {
+        if d.last_seen_unix.is_some() {
+            return true;
+        }
+        match d.created_at_unix {
+            Some(ts) => now.saturating_sub(ts) <= 600,
+            None => true,
+        }
+    });
+    cfg.devices.len() != before
+}
+
+fn validate_token_and_touch(
+    state: &SharedState,
+    provided: &str,
+    remote_ip: IpAddr,
+) -> Option<(String, Option<String>)> {
+    let mut cfg = state.cfg.lock().unwrap();
+    if constant_time_eq(provided, &cfg.token) {
+        return Some((cfg.token.clone(), None));
+    }
+    let now_unix = now_unix_sec();
     let ip_str = remote_ip.to_string();
     let mut matched = None;
     let mut dirty = false;
     for dev in cfg.devices.iter_mut() {
         if constant_time_eq(provided, &dev.token) {
-            matched = Some(dev.token.clone());
+            matched = Some((dev.token.clone(), Some(dev.id.clone())));
             let need_update = dev.last_ip.as_deref() != Some(ip_str.as_str())
                 || dev.last_seen_unix.map(|t| now_unix.saturating_sub(t) > 60).unwrap_or(true);
             if need_update {
@@ -435,7 +466,7 @@ fn handle_request(
     // QR auth endpoint: /auth?token=... -> sets HttpOnly cookie & redirects via 200 OK HTML
     if path == "/auth" && method == Method::Get {
         let provided = query.get("token").map(|s| s.as_str()).unwrap_or("");
-        if let Some(valid_tok) = validate_token_and_touch(&state, provided, remote_ip) {
+        if let Some((valid_tok, _)) = validate_token_and_touch(&state, provided, remote_ip) {
             state.limiter.lock().unwrap().reset(remote_ip);
             let html = r#"<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=/"></head><body style="background:#0d1117;color:#e6edf3;font-family:sans-serif;padding:24px">Вход выполнен, перенаправление...<script>location.replace('/');</script></body></html>"#.to_string();
             send_html(req, 200, html, vec![make_session_cookie(&valid_tok)]);
@@ -454,7 +485,7 @@ fn handle_request(
     if path == "/api/login" && method == Method::Post {
         let body = read_body_json(&mut req);
         let provided = body.get("token").and_then(|v| v.as_str()).unwrap_or("");
-        if let Some(valid_tok) = validate_token_and_touch(&state, provided, remote_ip) {
+        if let Some((valid_tok, _)) = validate_token_and_touch(&state, provided, remote_ip) {
             state.limiter.lock().unwrap().reset(remote_ip);
             send_json(
                 req,
@@ -471,10 +502,11 @@ fn handle_request(
 
     // Cookie authentication for all remaining routes
     let cookie_tok = extract_cookie_token(&req);
-    let authed = cookie_tok
+    let auth_info = cookie_tok
         .as_deref()
-        .and_then(|t| validate_token_and_touch(&state, t, remote_ip))
-        .is_some();
+        .and_then(|t| validate_token_and_touch(&state, t, remote_ip));
+    let authed = auth_info.is_some();
+    let current_device_id = auth_info.and_then(|(_, dev_id)| dev_id);
 
     if path == "/" && method == Method::Get {
         if !authed {
@@ -610,19 +642,22 @@ fn handle_request(
             };
 
             let update_info = state.update.lock().unwrap().clone();
-            let devices: Vec<DeviceView> = state
-                .cfg
-                .lock()
-                .unwrap()
-                .devices
-                .iter()
-                .map(|d| DeviceView {
-                    id: d.id.clone(),
-                    name: d.name.clone(),
-                    last_ip: d.last_ip.clone(),
-                    last_seen_unix: d.last_seen_unix,
-                })
-                .collect();
+            let devices: Vec<DeviceView> = {
+                let mut cfg = state.cfg.lock().unwrap();
+                if cleanup_stale_devices(&mut cfg) {
+                    save_config(&cfg);
+                }
+                cfg.devices
+                    .iter()
+                    .map(|d| DeviceView {
+                        id: d.id.clone(),
+                        name: d.name.clone(),
+                        last_ip: d.last_ip.clone(),
+                        last_seen_unix: d.last_seen_unix,
+                        is_current: current_device_id.as_deref() == Some(d.id.as_str()),
+                    })
+                    .collect()
+            };
             let payload = StatsPayload {
                 version: CURRENT_VERSION.to_string(),
                 auto_update,
@@ -668,6 +703,7 @@ fn handle_request(
                     token: tok,
                     last_ip: None,
                     last_seen_unix: None,
+                    created_at_unix: Some(now_unix_sec()),
                 });
                 save_config(&cfg);
             }
@@ -686,6 +722,19 @@ fn handle_request(
                 save_config(&cfg);
             }
             send_json(req, 200, &serde_json::json!({"ok": true}), vec![]);
+        }
+        (Method::Post, "/api/devices/unlink") => {
+            if let Some(cur_id) = current_device_id {
+                let mut cfg = state.cfg.lock().unwrap();
+                cfg.devices.retain(|d| d.id != cur_id);
+                save_config(&cfg);
+            }
+            send_json(
+                req,
+                200,
+                &serde_json::json!({"ok": true}),
+                vec![clear_session_cookie()],
+            );
         }
         (Method::Post, "/api/modules") => {
             let body = read_body_json(&mut req);
