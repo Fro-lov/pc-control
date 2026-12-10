@@ -1,3 +1,4 @@
+use crate::updater::UpdateState;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
@@ -35,6 +36,7 @@ pub struct AppConfig {
     pub port: u16,
     pub token: String,
     pub enabled: bool,
+    pub auto_update: bool,
     pub modules: ModulesConfig,
 }
 
@@ -44,6 +46,7 @@ impl Default for AppConfig {
             port: 8765,
             token: generate_token(),
             enabled: true,
+            auto_update: true,
             modules: ModulesConfig::default(),
         }
     }
@@ -130,6 +133,7 @@ pub struct SharedState {
     pub limiter: Mutex<RateLimiter>,
     pub power_pending: Mutex<Option<(String, Instant)>>,
     pub icon_cache: Mutex<HashMap<String, Vec<u8>>>,
+    pub update: Mutex<UpdateState>,
 }
 
 impl SharedState {
@@ -139,6 +143,7 @@ impl SharedState {
             limiter: Mutex::new(RateLimiter::default()),
             power_pending: Mutex::new(None),
             icon_cache: Mutex::new(HashMap::new()),
+            update: Mutex::new(UpdateState::default()),
         })
     }
 }

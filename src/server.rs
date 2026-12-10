@@ -1,5 +1,6 @@
 use crate::config::{constant_time_eq, generate_token, save_config, ModulesConfig, SharedState};
 use crate::ui::{render_qr_page, DASHBOARD_HTML, LOGIN_HTML};
+use crate::updater::{download_and_install, UpdateState, CURRENT_VERSION};
 use crate::win_api::{
     capture_screen, collect_start_apps, default_app_icon_png, enum_visible_windows,
     extract_icon_png, get_clipboard_text, get_local_ips, launch_shortcut, lock_workstation,
@@ -43,6 +44,9 @@ struct NetSpeed {
 
 #[derive(Serialize)]
 struct StatsPayload {
+    version: String,
+    auto_update: bool,
+    update: UpdateState,
     cpu_pct: f32,
     cpu_cores: usize,
     ram_used_gb: f64,
@@ -258,9 +262,9 @@ fn handle_request(
     }
 
     // Check if server is paused from tray
-    let (expected_token, enabled, modules) = {
+    let (expected_token, enabled, auto_update, modules) = {
         let cfg = state.cfg.lock().unwrap();
-        (cfg.token.clone(), cfg.enabled, cfg.modules.clone())
+        (cfg.token.clone(), cfg.enabled, cfg.auto_update, cfg.modules.clone())
     };
 
     if !enabled {
@@ -451,7 +455,11 @@ fn handle_request(
                 }
             };
 
+            let update_info = state.update.lock().unwrap().clone();
             let payload = StatsPayload {
+                version: CURRENT_VERSION.to_string(),
+                auto_update,
+                update: update_info,
                 cpu_pct: (m.sys.global_cpu_usage() * 10.0).round() / 10.0,
                 cpu_cores: m.sys.cpus().len(),
                 ram_used_gb: (ram_used * 10.0).round() / 10.0,
@@ -469,7 +477,7 @@ fn handle_request(
         }
         (Method::Post, "/api/modules") => {
             let body = read_body_json(&mut req);
-            let updated = {
+            let (updated, auto_upd) = {
                 let mut cfg = state.cfg.lock().unwrap();
                 if let Some(v) = body.get("screenshot").and_then(|x| x.as_bool()) {
                     cfg.modules.screenshot = v;
@@ -486,10 +494,30 @@ fn handle_request(
                 if let Some(v) = body.get("start_menu").and_then(|x| x.as_bool()) {
                     cfg.modules.start_menu = v;
                 }
+                if let Some(v) = body.get("auto_update").and_then(|x| x.as_bool()) {
+                    cfg.auto_update = v;
+                }
                 save_config(&cfg);
-                cfg.modules.clone()
+                (cfg.modules.clone(), cfg.auto_update)
             };
-            send_json(req, 200, &updated, vec![]);
+            send_json(
+                req,
+                200,
+                &serde_json::json!({"modules": updated, "auto_update": auto_upd}),
+                vec![],
+            );
+        }
+        (Method::Post, "/api/update") => {
+            let st = Arc::clone(&state);
+            thread::spawn(move || {
+                let _ = download_and_install(st);
+            });
+            send_json(
+                req,
+                200,
+                &serde_json::json!({"ok": true, "message": "Скачиваю и устанавливаю обновление..."}),
+                vec![],
+            );
         }
         (Method::Get, "/api/screenshot") => {
             if !modules.screenshot {

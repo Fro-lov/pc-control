@@ -353,9 +353,17 @@ pub const DASHBOARD_HTML: &str = r###"<!doctype html>
     <div class="brand">
       <span class="dot"></span>
       <h1>PC Control</h1>
+      <span class="pill" id="verBadge">v--</span>
     </div>
     <span class="pill" id="uptime">Uptime: --</span>
   </header>
+
+  <div class="card" id="updateBanner" style="display:none;border-color:#2b456b;background:#162030">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+      <div style="font-size:13px" id="updateText">Доступно обновление</div>
+      <button class="btn-primary btn-xs" id="updateBtn" onclick="triggerUpdate()">Скачать, а затем установить обновление</button>
+    </div>
+  </div>
 
   <div class="msg" id="msg"></div>
 
@@ -467,6 +475,7 @@ pub const DASHBOARD_HTML: &str = r###"<!doctype html>
       <label class="mod-row"><span>Буфер обмена</span><input type="checkbox" id="sw_clipboard" onchange="saveModules()"></label>
       <label class="mod-row"><span>Открытые приложения</span><input type="checkbox" id="sw_running_apps" onchange="saveModules()"></label>
       <label class="mod-row"><span>Быстрый запуск (Пуск)</span><input type="checkbox" id="sw_start_menu" onchange="saveModules()"></label>
+      <label class="mod-row"><span>Автообновление при запуске</span><input type="checkbox" id="sw_auto_update" onchange="saveModules()"></label>
     </div>
   </details>
 
@@ -532,13 +541,16 @@ async function apiFetch(url, opts = {}) {
   return r;
 }
 
-function applyModulesUI(m) {
+function applyModulesUI(m, autoUpd) {
   currentModules = m;
   document.getElementById('sw_screenshot').checked = !!m.screenshot;
   document.getElementById('sw_network').checked = !!m.network;
   document.getElementById('sw_clipboard').checked = !!m.clipboard;
   document.getElementById('sw_running_apps').checked = !!m.running_apps;
   document.getElementById('sw_start_menu').checked = !!m.start_menu;
+  if (autoUpd !== undefined) {
+    document.getElementById('sw_auto_update').checked = !!autoUpd;
+  }
 
   document.getElementById('modScreenshot').style.display = m.screenshot ? 'block' : 'none';
   document.getElementById('netCard').style.display = m.network ? 'block' : 'none';
@@ -559,7 +571,8 @@ async function saveModules() {
     network: document.getElementById('sw_network').checked,
     clipboard: document.getElementById('sw_clipboard').checked,
     running_apps: document.getElementById('sw_running_apps').checked,
-    start_menu: document.getElementById('sw_start_menu').checked
+    start_menu: document.getElementById('sw_start_menu').checked,
+    auto_update: document.getElementById('sw_auto_update').checked
   };
   try {
     const r = await apiFetch('/api/modules', {
@@ -568,11 +581,26 @@ async function saveModules() {
       body: JSON.stringify(payload)
     });
     if (r.ok) {
-      const m = await r.json();
-      applyModulesUI(m);
+      const res = await r.json();
+      applyModulesUI(res.modules || res, res.auto_update);
       refreshStats();
     }
   } catch (e) {}
+}
+
+async function triggerUpdate() {
+  const btn = document.getElementById('updateBtn');
+  btn.disabled = true;
+  btn.textContent = 'Обновление...';
+  try {
+    const r = await apiFetch('/api/update', { method: 'POST' });
+    const d = await r.json();
+    showMsg(d.message || 'Скачиваю и устанавливаю обновление...');
+  } catch (e) {
+    showMsg('Ошибка обновления');
+    btn.disabled = false;
+    btn.textContent = 'Скачать, а затем установить обновление';
+  }
 }
 
 function renderRunning(running) {
@@ -694,7 +722,15 @@ async function refreshStats() {
     const r = await apiFetch('/api/stats');
     if (!r.ok) return;
     const d = await r.json();
-    if (d.modules) applyModulesUI(d.modules);
+    if (d.version) document.getElementById('verBadge').textContent = 'v' + d.version;
+    if (d.modules) applyModulesUI(d.modules, d.auto_update);
+    if (d.update && d.update.update_available) {
+      document.getElementById('updateBanner').style.display = 'block';
+      const stMap = { downloading: 'Скачивание...', installing: 'Установка и перезапуск...' };
+      document.getElementById('updateText').textContent = stMap[d.update.status] || (`Доступна версия v${d.update.latest_version}`);
+    } else {
+      document.getElementById('updateBanner').style.display = 'none';
+    }
 
     document.getElementById('uptime').textContent = 'Uptime: ' + fmtUptime(d.uptime_sec);
     document.getElementById('cpuVal').textContent = d.cpu_pct + '%';
