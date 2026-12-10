@@ -1,5 +1,6 @@
 use crate::config::{generate_token, save_config, SharedState};
 use crate::win_api::open_url_in_browser;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, OnceLock};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -78,7 +79,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
 
 fn open_qr_page() {
     if let Some(st) = TRAY_STATE.get() {
-        let port = st.cfg.lock().map(|c| c.port).unwrap_or(8765);
+        let port = st.active_port.load(Ordering::Relaxed);
         open_url_in_browser(&format!("http://127.0.0.1:{}/qr", port));
     }
 }

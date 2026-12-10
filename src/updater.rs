@@ -173,7 +173,7 @@ pub fn download_and_install(state: Arc<SharedState>) -> Result<(), String> {
     }
 
     let bat_content = format!(
-        "@echo off\r\ntimeout /t 2 /nobreak >nul\r\nmove /y \"{}\" \"{}\" >nul\r\nstart \"\" \"{}\"\r\ndel \"%~f0\"\r\n",
+        "@echo off\r\ntimeout /t 2 /nobreak >nul\r\nmove /y \"{}\" \"{}\" >nul\r\nstart \"\" \"{}\" --silent\r\ndel \"%~f0\"\r\n",
         temp_exe.to_string_lossy(),
         current_exe.to_string_lossy(),
         current_exe.to_string_lossy(),

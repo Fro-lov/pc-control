@@ -66,12 +66,14 @@ pub fn render_qr_page(ips: &[String], port: u16, token: &str, enabled: bool) -> 
     display: inline-block; background: #fff; padding: 12px; border-radius: 12px;
   }}
   .qr-url {{ margin-top: 12px; word-break: break-all; font-size: 11px; color: #8b949e; }}
-  .actions {{ margin-top: 18px; display: flex; gap: 10px; flex-wrap: wrap; }}
-  button {{
+  .actions {{ margin-top: 18px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }}
+  button, .btn-link {{
     padding: 10px 16px; border-radius: 10px; border: 1px solid #30363d;
     background: #21262d; color: #e6edf3; font-weight: 600; cursor: pointer;
+    text-decoration: none; font-size: 14px; display: inline-block;
   }}
-  button:hover {{ background: #30363d; }}
+  .btn-primary {{ background: #1f6feb; border-color: #1f6feb; color: #fff; }}
+  button:hover, .btn-link:hover {{ opacity: .9; }}
 </style>
 </head>
 <body>
@@ -83,10 +85,12 @@ pub fn render_qr_page(ips: &[String], port: u16, token: &str, enabled: bool) -> 
   <div class="note">
     1. Отсканируйте QR-код камерой телефона (в том же Wi-Fi) и откройте ссылку в <b>Google Chrome</b>.<br>
     2. Токен автоматически сохранится в защищённую <b>HttpOnly cookie</b> и исчезнет из адресной строки.<br>
-    3. Страница <code>/qr</code> доступна только локально с этого ПК (<code>127.0.0.1</code>).
+    3. Страница <code>/qr</code> доступна только локально с этого ПК (<code>127.0.0.1</code>).<br>
+    4. Токен для ручного ввода: <code>{token_html}</code>
   </div>
   <div class="grid">{cards}</div>
   <div class="actions">
+    <a class="btn-link btn-primary" href="/auth?token={token_html}">Открыть пульт на этом ПК</a>
     <form method="POST" action="/qr/rotate">
       <button type="submit">Перевыпустить токен и обновить QR</button>
     </form>
@@ -95,7 +99,8 @@ pub fn render_qr_page(ips: &[String], port: u16, token: &str, enabled: bool) -> 
 </body>
 </html>"#,
         status_badge = status_badge,
-        cards = cards
+        cards = cards,
+        token_html = escape_html(token)
     )
 }
 

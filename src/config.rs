@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::net::IpAddr;
 use std::path::PathBuf;
+use std::sync::atomic::AtomicU16;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
@@ -43,7 +44,7 @@ pub struct AppConfig {
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
-            port: 8765,
+            port: 8770,
             token: generate_token(),
             enabled: true,
             auto_update: true,
@@ -130,6 +131,7 @@ impl RateLimiter {
 
 pub struct SharedState {
     pub cfg: Mutex<AppConfig>,
+    pub active_port: AtomicU16,
     pub limiter: Mutex<RateLimiter>,
     pub power_pending: Mutex<Option<(String, Instant)>>,
     pub icon_cache: Mutex<HashMap<String, Vec<u8>>>,
@@ -138,8 +140,10 @@ pub struct SharedState {
 
 impl SharedState {
     pub fn new(cfg: AppConfig) -> Arc<Self> {
+        let p = cfg.port;
         Arc::new(Self {
             cfg: Mutex::new(cfg),
+            active_port: AtomicU16::new(p),
             limiter: Mutex::new(RateLimiter::default()),
             power_pending: Mutex::new(None),
             icon_cache: Mutex::new(HashMap::new()),

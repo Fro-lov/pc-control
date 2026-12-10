@@ -12,6 +12,7 @@ use std::io::Read;
 use std::net::IpAddr;
 use std::os::windows::process::CommandExt;
 use std::process::Command;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -217,9 +218,10 @@ fn handle_request(
             send_html(req, 403, "Forbidden: local access only".into(), vec![]);
             return;
         }
-        let (port, token, enabled) = {
+        let port = state.active_port.load(Ordering::Relaxed);
+        let (token, enabled) = {
             let cfg = state.cfg.lock().unwrap();
-            (cfg.port, cfg.token.clone(), cfg.enabled)
+            (cfg.token.clone(), cfg.enabled)
         };
         let ips = get_local_ips();
         send_html(req, 200, render_qr_page(&ips, port, &token, enabled), vec![]);
@@ -328,7 +330,11 @@ fn handle_request(
 
     if path == "/" && method == Method::Get {
         if !authed {
-            redirect(req, "/login", vec![]);
+            if is_loopback(remote_ip) {
+                redirect(req, "/qr", vec![]);
+            } else {
+                redirect(req, "/login", vec![]);
+            }
             return;
         }
         send_html(req, 200, DASHBOARD_HTML.to_string(), vec![]);
@@ -734,19 +740,30 @@ fn handle_request(
     }
 }
 
-pub fn spawn_http_server(state: Arc<SharedState>) {
-    let port = state.cfg.lock().unwrap().port;
+pub fn spawn_http_server(state: Arc<SharedState>) -> u16 {
+    let base_port = state.cfg.lock().unwrap().port;
     let metrics = Arc::new(Mutex::new(RuntimeMetrics::new()));
 
-    thread::spawn(move || {
-        let addr = format!("0.0.0.0:{}", port);
-        let Ok(server) = tiny_http::Server::http(&addr) else {
-            return;
-        };
-        for req in server.incoming_requests() {
-            let st = Arc::clone(&state);
-            let mt = Arc::clone(&metrics);
-            thread::spawn(move || handle_request(req, st, mt));
+    let mut bound_server = None;
+    let mut active_port = base_port;
+    for p in base_port..=base_port.saturating_add(20) {
+        let addr = format!("0.0.0.0:{}", p);
+        if let Ok(s) = tiny_http::Server::http(&addr) {
+            bound_server = Some(s);
+            active_port = p;
+            break;
         }
-    });
+    }
+    state.active_port.store(active_port, Ordering::Relaxed);
+
+    if let Some(server) = bound_server {
+        thread::spawn(move || {
+            for req in server.incoming_requests() {
+                let st = Arc::clone(&state);
+                let mt = Arc::clone(&metrics);
+                thread::spawn(move || handle_request(req, st, mt));
+            }
+        });
+    }
+    active_port
 }
