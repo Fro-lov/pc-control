@@ -1,5 +1,5 @@
 use crate::config::{generate_token, save_config, SharedState};
-use crate::win_api::{is_autostart_enabled, open_url_in_browser, set_autostart};
+use crate::win_api::{is_autostart_enabled, load_tray_icon_hicon, open_url_in_browser, set_autostart};
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
@@ -10,10 +10,10 @@ use windows_sys::Win32::UI::Shell::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
-    GetCursorPos, GetMessageW, LoadIconW, PostQuitMessage, RegisterClassW, SetForegroundWindow,
-    TrackPopupMenu, TranslateMessage, IDI_APPLICATION, MF_CHECKED, MF_SEPARATOR, MF_STRING,
-    MF_UNCHECKED, MSG, TPM_BOTTOMALIGN, TPM_LEFTALIGN, WM_APP, WM_COMMAND, WM_DESTROY,
-    WM_LBUTTONDBLCLK, WM_RBUTTONUP, WNDCLASSW,
+    GetCursorPos, GetMessageW, PostQuitMessage, RegisterClassW, SetForegroundWindow,
+    TrackPopupMenu, TranslateMessage, MF_CHECKED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG,
+    TPM_BOTTOMALIGN, TPM_LEFTALIGN, WM_APP, WM_COMMAND, WM_DESTROY, WM_LBUTTONDBLCLK,
+    WM_RBUTTONUP, WNDCLASSW,
 };
 
 const WM_TRAYICON: u32 = WM_APP + 1;
@@ -169,6 +169,7 @@ pub fn run_tray_loop(state: Arc<SharedState>, startup_msg: &str) {
     let _ = TRAY_STATE.set(state);
     unsafe {
         let hinst = GetModuleHandleW(std::ptr::null());
+        let tray_hicon = load_tray_icon_hicon();
         let cls_name = wide("PcControlTrayClass");
         let wc = WNDCLASSW {
             style: 0,
@@ -176,7 +177,7 @@ pub fn run_tray_loop(state: Arc<SharedState>, startup_msg: &str) {
             cbClsExtra: 0,
             cbWndExtra: 0,
             hInstance: hinst,
-            hIcon: LoadIconW(std::ptr::null_mut(), IDI_APPLICATION),
+            hIcon: tray_hicon,
             hCursor: std::ptr::null_mut(),
             hbrBackground: std::ptr::null_mut(),
             lpszMenuName: std::ptr::null(),
@@ -206,7 +207,7 @@ pub fn run_tray_loop(state: Arc<SharedState>, startup_msg: &str) {
         nid.uID = 1;
         nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
         nid.uCallbackMessage = WM_TRAYICON;
-        nid.hIcon = LoadIconW(std::ptr::null_mut(), IDI_APPLICATION);
+        nid.hIcon = tray_hicon;
         copy_wide_slice(&mut nid.szTip, "PC Control — локальный пульт");
         Shell_NotifyIconW(NIM_ADD, &nid);
 

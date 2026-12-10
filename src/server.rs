@@ -4,7 +4,7 @@ use crate::ui::{render_qr_page, DASHBOARD_HTML, LOGIN_HTML};
 use crate::updater::{download_and_install, parse_semver, UpdateState, CURRENT_VERSION};
 use crate::win_api::{
     capture_screen, collect_start_apps, default_app_icon_png, enum_visible_windows,
-    extract_icon_png, get_clipboard_text, get_primary_and_extra_ips, is_autostart_enabled,
+    extract_icon_png, get_clipboard_text, get_router_net_info, is_autostart_enabled,
     launch_shortcut, lock_workstation, monitor_off, query_nvidia_gpu, set_autostart,
     set_clipboard_text, StartAppsPayload, CREATE_NO_WINDOW,
 };
@@ -338,19 +338,22 @@ fn handle_request(
                 (cfg.token.clone(), cfg.enabled, None)
             }
         };
-        let (primary_ip, extra_ips) = get_primary_and_extra_ips();
+        let net_info = get_router_net_info();
         let dev_opt = if dev_id.is_empty() { None } else { Some(dev_id) };
+        let ip_changed = query.get("ip_changed").map(|s| s == "1").unwrap_or(false);
+        let old_ip = query.get("old").map(|s| s.as_str());
         send_html(
             req,
             200,
             render_qr_page(
-                &primary_ip,
-                &extra_ips,
+                &net_info,
                 port,
                 &token,
                 enabled,
                 dev_name.as_deref(),
                 dev_opt,
+                ip_changed,
+                old_ip,
             ),
             vec![],
         );

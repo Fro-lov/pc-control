@@ -1,4 +1,4 @@
-use image::{ImageEncoder, RgbaImage};
+use image::ImageEncoder;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
@@ -10,8 +10,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
-    BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits,
-    ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, SRCCOPY,
+    BitBlt, CreateBitmap, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject,
+    GetDC, GetDIBits, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+    DIB_RGB_COLORS, SRCCOPY,
 };
 use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData,
@@ -35,10 +36,11 @@ extern "system" {
     ) -> usize;
 }
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DestroyIcon, EnumWindows, GetIconInfo, GetSystemMetrics, GetWindowTextLengthW, GetWindowTextW,
-    GetWindowThreadProcessId, IsWindowVisible, PostMessageW, HWND_BROADCAST, ICONINFO,
-    SC_MONITORPOWER, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
-    SW_SHOWNORMAL, WM_SYSCOMMAND,
+    CreateIconIndirect, DestroyIcon, EnumWindows, GetIconInfo, GetSystemMetrics,
+    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, LoadIconW,
+    PostMessageW, HICON, HWND_BROADCAST, ICONINFO, IDI_APPLICATION, SC_MONITORPOWER,
+    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_SHOWNORMAL,
+    WM_SYSCOMMAND,
 };
 
 pub const CREATE_NO_WINDOW: u32 = 0x08000000;
@@ -81,52 +83,103 @@ fn to_wide(s: &str) -> Vec<u16> {
     OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
 }
 
-pub fn get_primary_and_extra_ips() -> (String, Vec<String>) {
-    let mut primary = String::new();
-    if let Ok(sock) = UdpSocket::bind("0.0.0.0:0") {
-        if sock.connect("8.8.8.8:80").is_ok() {
-            if let Ok(addr) = sock.local_addr() {
-                let s = addr.ip().to_string();
-                if !s.starts_with("127.") {
-                    primary = s;
-                }
-            }
+pub struct RouterNetInfo {
+    pub lan_ip: String,
+    pub gateway_ip: Option<String>,
+    pub mac_addr: Option<String>,
+    pub extra_ips: Vec<String>,
+}
+
+fn is_private_lan(ip: &str) -> bool {
+    if ip.starts_with("192.168.") || ip.starts_with("10.") {
+        return true;
+    }
+    if let Some(rest) = ip.strip_prefix("172.") {
+        if let Some(second) = rest.split('.').next().and_then(|s| s.parse::<u8>().ok()) {
+            return (16..=31).contains(&second);
         }
     }
+    false
+}
 
-    let mut all = Vec::new();
+pub fn get_router_net_info() -> RouterNetInfo {
+    let mut lan_ip = String::new();
+    let mut gateway_ip = None;
+    let mut mac_addr = None;
+    let mut all_ips = Vec::new();
+
+    let ps = concat!(
+        "$cfgs = Get-NetIPConfiguration -ErrorAction SilentlyContinue | Where-Object { $_.IPv4DefaultGateway -and $_.IPv4Address }; ",
+        "foreach ($c in $cfgs) { ",
+        "  $ip = ($c.IPv4Address | Select-Object -First 1 -ExpandProperty IPAddress); ",
+        "  $gw = ($c.IPv4DefaultGateway | Select-Object -First 1 -ExpandProperty NextHop); ",
+        "  $mac = ($c.NetAdapter.MacAddress); ",
+        "  if ($ip) { Write-Output \"GW|$ip|$gw|$mac\" } ",
+        "}; ",
+        "Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -notmatch '^(127\\.|169\\.254\\.)' } | ForEach-Object { Write-Output \"IP|$($_.IPAddress)\" }"
+    );
+
     if let Ok(out) = Command::new("powershell")
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notmatch '^(127\\.|169\\.254\\.)' } | Select-Object -ExpandProperty IPAddress",
-        ])
+        .args(["-NoProfile", "-NonInteractive", "-Command", ps])
         .creation_flags(CREATE_NO_WINDOW)
         .output()
     {
         if out.status.success() {
             let text = String::from_utf8_lossy(&out.stdout);
             for line in text.lines() {
-                let ip = line.trim().to_string();
-                if !ip.is_empty() && !all.contains(&ip) {
-                    all.push(ip);
+                let parts: Vec<&str> = line.trim().split('|').collect();
+                if parts.first() == Some(&"GW") && parts.len() >= 4 {
+                    let ip = parts[1].trim().to_string();
+                    let gw = parts[2].trim().to_string();
+                    let mac = parts[3].trim().to_string();
+                    if is_private_lan(&ip) && lan_ip.is_empty() {
+                        lan_ip = ip;
+                        if !gw.is_empty() {
+                            gateway_ip = Some(gw);
+                        }
+                        if !mac.is_empty() {
+                            mac_addr = Some(mac);
+                        }
+                    }
+                } else if parts.first() == Some(&"IP") && parts.len() >= 2 {
+                    let ip = parts[1].trim().to_string();
+                    if !ip.is_empty() && !all_ips.contains(&ip) {
+                        all_ips.push(ip);
+                    }
                 }
             }
         }
     }
 
-    if primary.is_empty() {
-        primary = all
+    if lan_ip.is_empty() {
+        if let Ok(sock) = UdpSocket::bind("0.0.0.0:0") {
+            if sock.connect("8.8.8.8:80").is_ok() {
+                if let Ok(addr) = sock.local_addr() {
+                    let s = addr.ip().to_string();
+                    if !s.starts_with("127.") {
+                        lan_ip = s;
+                    }
+                }
+            }
+        }
+    }
+
+    if lan_ip.is_empty() {
+        lan_ip = all_ips
             .iter()
-            .find(|ip| ip.starts_with("192.168.") || ip.starts_with("10."))
+            .find(|ip| is_private_lan(ip))
             .cloned()
-            .or_else(|| all.first().cloned())
+            .or_else(|| all_ips.first().cloned())
             .unwrap_or_else(|| "127.0.0.1".to_string());
     }
 
-    let extra: Vec<String> = all.into_iter().filter(|ip| ip != &primary).collect();
-    (primary, extra)
+    let extra_ips: Vec<String> = all_ips.into_iter().filter(|ip| ip != &lan_ip).collect();
+    RouterNetInfo {
+        lan_ip,
+        gateway_ip,
+        mac_addr,
+        extra_ips,
+    }
 }
 
 pub fn query_nvidia_gpu() -> Option<GpuInfo> {
@@ -670,24 +723,47 @@ pub fn set_autostart(enable: bool) -> bool {
 }
 
 pub fn default_app_icon_png() -> Vec<u8> {
-    // Generate a clean 192x192 PNG icon in memory
-    let mut img = RgbaImage::new(192, 192);
-    for (x, y, px) in img.enumerate_pixels_mut() {
-        let dx = x as f32 - 96.0;
-        let dy = y as f32 - 96.0;
-        let in_box = dx.abs() < 64.0 && dy.abs() < 48.0;
-        let in_stand = dx.abs() < 16.0 && dy >= 48.0 && dy < 66.0;
-        let in_base = dx.abs() < 36.0 && dy >= 66.0 && dy < 74.0;
-        if in_box && dx.abs() < 56.0 && dy.abs() < 40.0 {
-            *px = image::Rgba([31, 111, 235, 255]);
-        } else if in_box || in_stand || in_base {
-            *px = image::Rgba([230, 237, 243, 255]);
-        } else {
-            *px = image::Rgba([15, 17, 23, 255]);
+    include_bytes!("../assets/icon_192.png").to_vec()
+}
+
+pub fn load_tray_icon_hicon() -> HICON {
+    let bytes = include_bytes!("../assets/icon_192.png");
+    if let Ok(dyn_img) = image::load_from_memory(bytes) {
+        let rgba = dyn_img
+            .resize_exact(32, 32, image::imageops::FilterType::Lanczos3)
+            .to_rgba8();
+        let (w, h) = (32i32, 32i32);
+        let mut bgra = rgba.into_raw();
+        for px in bgra.chunks_exact_mut(4) {
+            px.swap(0, 2);
+        }
+        unsafe {
+            let hbm_color = CreateBitmap(w, h, 1, 32, bgra.as_ptr() as *const _);
+            let mask_bytes = vec![0u8; (w * h / 8) as usize];
+            let hbm_mask = CreateBitmap(w, h, 1, 1, mask_bytes.as_ptr() as *const _);
+            if !hbm_color.is_null() && !hbm_mask.is_null() {
+                let ii = ICONINFO {
+                    fIcon: 1,
+                    xHotspot: 0,
+                    yHotspot: 0,
+                    hbmMask: hbm_mask,
+                    hbmColor: hbm_color,
+                };
+                let hicon = CreateIconIndirect(&ii);
+                DeleteObject(hbm_color);
+                DeleteObject(hbm_mask);
+                if !hicon.is_null() {
+                    return hicon;
+                }
+            } else {
+                if !hbm_color.is_null() {
+                    DeleteObject(hbm_color);
+                }
+                if !hbm_mask.is_null() {
+                    DeleteObject(hbm_mask);
+                }
+            }
         }
     }
-    let mut out = Cursor::new(Vec::new());
-    let enc = image::codecs::png::PngEncoder::new(&mut out);
-    let _ = enc.write_image(img.as_raw(), 192, 192, image::ExtendedColorType::Rgba8);
-    out.into_inner()
+    unsafe { LoadIconW(std::ptr::null_mut(), IDI_APPLICATION) }
 }

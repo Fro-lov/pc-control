@@ -50,6 +50,8 @@ pub struct AppConfig {
     pub enabled: bool,
     pub auto_update: bool,
     pub open_on_start_with_devices: bool,
+    #[serde(default)]
+    pub last_lan_ip: Option<String>,
     pub modules: ModulesConfig,
     pub devices: Vec<DeviceEntry>,
 }
@@ -62,6 +64,7 @@ impl Default for AppConfig {
             enabled: true,
             auto_update: true,
             open_on_start_with_devices: false,
+            last_lan_ip: None,
             modules: ModulesConfig::default(),
             devices: Vec::new(),
         }

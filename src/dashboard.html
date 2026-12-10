@@ -1,0 +1,909 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=5,user-scalable=yes">
+<meta name="theme-color" content="#0d1117">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon.png">
+<link rel="apple-touch-icon" href="/icon.png">
+<title>PC Control</title>
+<style>
+  :root {
+    --bg: #0b0f14;
+    --card: #12171e;
+    --inset: #0e1319;
+    --btn: #1c222b;
+    --border: #232a34;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --accent: #2f81f7;
+    --danger: #cf3638;
+    --ok: #2ea043;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 14px 14px 36px;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    max-width: 500px; margin-inline: auto;
+  }
+  svg.ico {
+    width: 17px; height: 17px; flex: 0 0 17px;
+    stroke: currentColor; stroke-width: 1.85; fill: none;
+    stroke-linecap: round; stroke-linejoin: round;
+  }
+  svg.ico-sm { width: 15px; height: 15px; flex: 0 0 15px; }
+
+  /* Header */
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; margin-bottom: 14px; padding: 2px;
+  }
+  .brand { display: flex; align-items: center; gap: 11px; min-width: 0; }
+  .app-logo {
+    width: 40px; height: 40px; border-radius: 11px;
+    border: 1px solid var(--border); flex: 0 0 40px; object-fit: cover;
+  }
+  .brand-meta { display: flex; flex-direction: column; gap: 3px; }
+  .brand-row { display: flex; align-items: center; gap: 7px; }
+  .dot {
+    width: 9px; height: 9px; border-radius: 50%; background: var(--ok);
+    box-shadow: 0 0 0 3px rgba(46,160,67,.22); transition: background .2s, box-shadow .2s;
+  }
+  .dot.offline {
+    background: var(--danger); box-shadow: 0 0 0 3px rgba(207,54,56,.25);
+  }
+  h1 { font-size: 19px; margin: 0; font-weight: 700; letter-spacing: -.01em; }
+  .ver-pill {
+    display: inline-block; width: fit-content;
+    font-size: 11px; font-weight: 600; color: var(--muted);
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 6px; padding: 1px 7px;
+  }
+  .uptime-box {
+    display: flex; align-items: center; gap: 7px; text-align: right;
+    color: var(--muted); font-size: 11px;
+  }
+  .uptime-val { color: var(--text); font-size: 13px; font-weight: 600; margin-top: 1px; font-variant-numeric: tabular-nums; }
+
+  /* Banners */
+  .msg, .upd-banner {
+    font-size: 13px; padding: 10px 12px; border-radius: 12px;
+    background: #131f2e; border: 1px solid #264268; color: #cfe2ff;
+    margin-bottom: 12px; display: none;
+  }
+  .upd-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+
+  /* Cards & Accordions */
+  details.card-acc, .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 16px; margin-bottom: 12px; overflow: hidden;
+  }
+  .card { padding: 14px; }
+  details.card-acc > summary {
+    padding: 13px 14px; cursor: pointer; list-style: none;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font-size: 14px; font-weight: 600; color: var(--text);
+  }
+  details.card-acc > summary::-webkit-details-marker { display: none; }
+  .sum-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
+  .sum-left svg.ico { color: var(--muted); }
+  .sum-right { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+  .chev { transition: transform .18s ease; }
+  details.card-acc[open] > summary .chev { transform: rotate(180deg); }
+  .acc-body { padding: 0 14px 14px; }
+
+  /* Resources 3-col */
+  .res-grid {
+    display: grid; grid-template-columns: repeat(3, 1fr);
+    background: var(--inset); border: 1px solid var(--border); border-radius: 12px;
+  }
+  .res-col { padding: 10px 11px; min-width: 0; }
+  .res-col + .res-col { border-left: 1px solid var(--border); }
+  .res-head { display: flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; color: var(--muted); }
+  .res-val {
+    font-size: 17px; font-weight: 700; margin-top: 6px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums;
+  }
+  .res-sub { font-size: 11px; font-weight: 500; color: var(--muted); }
+  .bar { height: 4px; background: #212832; border-radius: 4px; overflow: hidden; margin-top: 8px; }
+  .bar > div { height: 100%; background: var(--accent); transition: width .25s ease; }
+  .net-strip {
+    display: none; align-items: center; justify-content: space-between; gap: 8px;
+    margin-top: 9px; padding: 8px 11px; border-radius: 10px;
+    background: var(--inset); border: 1px solid var(--border);
+    font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums;
+  }
+  .net-strip b { color: var(--text); font-weight: 600; }
+
+  /* Power & Controls */
+  .timer-row {
+    display: flex; align-items: center; gap: 9px; margin-bottom: 11px;
+    font-size: 13px; color: var(--muted);
+  }
+  .btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+  button, select, input[type="search"], textarea {
+    border: 1px solid var(--border); border-radius: 11px; font-size: 13.5px;
+    color: var(--text); background: var(--btn); touch-action: manipulation;
+    font-family: inherit;
+  }
+  button {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    padding: 12px 12px; font-weight: 600; cursor: pointer; min-height: 44px;
+  }
+  button:active { opacity: .82; transform: scale(.985); }
+  button:disabled { opacity: .45; cursor: not-allowed; pointer-events: none; }
+  select { padding: 8px 11px; font-weight: 600; background: var(--inset); }
+  input[type="search"], textarea {
+    width: 100%; padding: 10px 12px; background: var(--inset); margin-bottom: 10px; outline: none;
+  }
+  input[type="search"]:focus, textarea:focus { border-color: var(--accent); }
+  .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn-danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+  .btn-xs { min-height: 30px; padding: 5px 10px; font-size: 12px; border-radius: 8px; }
+  .btn-full { width: 100%; }
+
+  /* Screenshot */
+  .shot-controls { display: flex; gap: 8px; align-items: center; }
+  .shot-controls button.main-shot { flex: 1; background: var(--btn); }
+  .shot-wrap {
+    margin-top: 10px; display: none; position: relative;
+    cursor: zoom-in; border-radius: 11px; overflow: hidden; border: 1px solid var(--border);
+  }
+  .shot-wrap img { width: 100%; display: block; }
+  .shot-hint {
+    position: absolute; bottom: 8px; right: 8px;
+    background: rgba(11,15,20,.84); color: #fff; font-size: 11px;
+    padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border);
+  }
+
+  /* Lists & Tiles */
+  .list-box { max-height: 240px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+  .app-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: var(--inset); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px;
+  }
+  .app-ico { width: 22px; height: 22px; border-radius: 5px; flex: 0 0 22px; object-fit: contain; }
+  .app-info { min-width: 0; flex: 1; }
+  .app-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .app-sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .badge {
+    display: inline-block; font-size: 10px; padding: 1px 6px; border-radius: 999px;
+    background: #1f6feb33; color: #79c0ff; margin-left: 5px; vertical-align: middle;
+  }
+  .badge.tray { background: #30363d; color: #8b949e; }
+  .dev-count {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 12px; font-weight: 600; color: var(--text);
+    background: var(--inset); border: 1px solid var(--border);
+    padding: 2px 8px; border-radius: 999px;
+  }
+  .dev-count i { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); display: inline-block; }
+
+  .tiles-group-title {
+    font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin: 10px 0 6px;
+  }
+  .tiles-group-title:first-child { margin-top: 0; }
+  .tiles-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .tile-btn {
+    flex-direction: column; gap: 6px; padding: 10px 6px; background: var(--inset);
+    min-height: 74px; text-align: center;
+  }
+  .tile-btn img { width: 28px; height: 28px; object-fit: contain; }
+  .tile-btn span {
+    font-size: 11px; font-weight: 500; line-height: 1.2; width: 100%;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .start-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; max-height: 240px; overflow-y: auto; }
+  .start-btn {
+    justify-content: flex-start; padding: 9px 10px; font-size: 13px; font-weight: 500;
+    background: var(--inset); min-height: 40px;
+  }
+  .start-btn img { width: 20px; height: 20px; flex: 0 0 20px; object-fit: contain; }
+  .start-btn span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Settings rows */
+  .mod-list { display: flex; flex-direction: column; gap: 7px; }
+  .mod-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 9px 11px; background: var(--inset); border: 1px solid var(--border);
+    border-radius: 10px; font-size: 13px; cursor: pointer;
+  }
+  .mod-row input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); flex: 0 0 auto; }
+  .guide {
+    margin-top: 10px; padding: 10px 11px; border-radius: 10px;
+    background: var(--inset); border: 1px solid var(--border);
+    font-size: 12px; color: var(--muted); line-height: 1.5;
+  }
+  .guide b { color: var(--text); }
+
+  /* Lightbox */
+  .lightbox {
+    display: none; position: fixed; inset: 0; z-index: 9999;
+    background: rgba(8, 10, 14, 0.96); flex-direction: column;
+  }
+  .lightbox.open { display: flex; }
+  .lb-bar {
+    display: flex; align-items: center; gap: 8px; padding: 10px 12px;
+    background: #141821; border-bottom: 1px solid var(--border);
+  }
+  .lb-bar button { min-height: 36px; padding: 6px 10px; font-size: 13px; }
+  .lb-title { flex: 1; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lb-stage {
+    flex: 1; overflow: auto; display: flex; align-items: center; justify-content: center;
+    padding: 8px; -webkit-overflow-scrolling: touch;
+  }
+  .lb-stage.zoom100 { align-items: flex-start; justify-content: flex-start; }
+  .lb-stage img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 4px; }
+  .lb-stage.zoom100 img { max-width: none; max-height: none; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <img class="app-logo" src="/icon.png" alt="PC Control">
+      <div class="brand-meta">
+        <div class="brand-row">
+          <span class="dot" id="connDot"></span>
+          <h1>PC Control</h1>
+        </div>
+        <span class="ver-pill" id="verBadge">v--</span>
+      </div>
+    </div>
+    <div class="uptime-box">
+      <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+      <div>
+        <div>Uptime</div>
+        <div class="uptime-val" id="uptime">--</div>
+      </div>
+    </div>
+  </header>
+
+  <div class="upd-banner" id="updateBanner">
+    <div class="upd-row">
+      <span id="updateText">Доступно обновление</span>
+      <button class="btn-primary btn-xs" id="updateBtn" onclick="triggerUpdate()">Скачать и установить</button>
+    </div>
+  </div>
+
+  <div class="msg" id="msg"></div>
+
+  <!-- Resources -->
+  <details class="card-acc" open>
+    <summary>
+      <span class="sum-left">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M4 20h16"/><path d="M7 16v-5"/><path d="M12 16V8"/><path d="M17 16v-3"/></svg>
+        <span>Ресурсы</span>
+      </span>
+      <span class="sum-right">
+        <button class="btn-xs" id="refreshBtn" onclick="event.preventDefault();refreshStats()" style="min-height:26px;padding:2px 8px">↻</button>
+        <svg class="ico chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+      </span>
+    </summary>
+    <div class="acc-body">
+      <div class="res-grid">
+        <div class="res-col">
+          <div class="res-head">
+            <svg class="ico ico-sm" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>
+            <span>CPU</span>
+          </div>
+          <div class="res-val" id="cpuVal">--%</div>
+          <div class="bar"><div id="cpuBar" style="width:0%"></div></div>
+        </div>
+        <div class="res-col">
+          <div class="res-head">
+            <svg class="ico ico-sm" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 17v2M12 17v2M17 17v2M7 11v2M11 11v2M15 11v2"/></svg>
+            <span>RAM</span>
+          </div>
+          <div class="res-val" id="ramVal">-- <span class="res-sub">/ -- GB</span></div>
+          <div class="bar"><div id="ramBar" style="width:0%"></div></div>
+        </div>
+        <div class="res-col">
+          <div class="res-head">
+            <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/></svg>
+            <span>GPU</span>
+          </div>
+          <div class="res-val" id="gpuTemp">--°C <span class="res-sub" id="gpuLoad">/ --%</span></div>
+          <div class="bar"><div id="gpuBar" style="width:0%"></div></div>
+        </div>
+      </div>
+      <div class="net-strip" id="netRow">
+        <span style="display:flex;align-items:center;gap:6px">
+          <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M7 4v16M7 4l-3 3M7 4l3 3M17 20V4M17 20l-3-3M17 20l3-3"/></svg>
+          Сеть
+        </span>
+        <span>↓ <b id="netDown">0 КБ/с</b> &nbsp;·&nbsp; ↑ <b id="netUp">0 КБ/с</b></span>
+      </div>
+    </div>
+  </details>
+
+  <!-- Power & Screen -->
+  <details class="card-acc" open>
+    <summary>
+      <span class="sum-left">
+        <svg class="ico" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+        <span>Питание и экран</span>
+      </span>
+      <span class="sum-right"><svg class="ico chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></span>
+    </summary>
+    <div class="acc-body">
+      <div class="timer-row">
+        <svg class="ico ico-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+        <span>Таймер:</span>
+        <select id="shutdownDelay" aria-label="Таймер">
+          <option value="10" selected>10 сек</option>
+          <option value="900">15 мин</option>
+          <option value="1800">30 мин</option>
+          <option value="3600">60 мин</option>
+        </select>
+      </div>
+      <div class="btn-grid">
+        <button class="btn-danger" onclick="confirmShutdown()">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+          <span>Выключить</span>
+        </button>
+        <button class="btn-primary" onclick="confirmPower('reboot', 'Перезагрузить ПК через 10 секунд?')">
+          <svg class="ico" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+          <span>Рестарт</span>
+        </button>
+        <button onclick="sendPower('lock')">
+          <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <span>Блок</span>
+        </button>
+        <button onclick="sendPower('monitor_off')">
+          <svg class="ico" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+          <span>Выкл. монитор</span>
+        </button>
+        <button onclick="confirmPower('sleep', 'Перевести ПК в спящий режим?')">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          <span>Сон</span>
+        </button>
+        <button onclick="sendPower('cancel')">
+          <svg class="ico" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          <span>Отмена</span>
+        </button>
+      </div>
+    </div>
+  </details>
+
+  <!-- Screen -->
+  <details class="card-acc" id="modScreenshot" style="display:none" open>
+    <summary>
+      <span class="sum-left">
+        <svg class="ico" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+        <span>Экран</span>
+      </span>
+      <span class="sum-right"><svg class="ico chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></span>
+    </summary>
+    <div class="acc-body">
+      <div class="shot-controls">
+        <button class="main-shot" onclick="takeScreenshot()">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+          <span>Сделать скриншот</span>
+        </button>
+        <select id="shotFmt" aria-label="Формат" style="padding:10px 8px">
+          <option value="jpeg" selected>JPG</option>
+          <option value="png">PNG</option>
+        </select>
+        <button class="btn-xs" id="dlBtn" style="display:none;min-height:44px" onclick="downloadScreenshot()" title="Скачать">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        </button>
+      </div>
+      <div class="shot-wrap" id="shotWrap" onclick="openLightbox()">
+        <img id="shotImg" alt="Скриншот">
+        <span class="shot-hint">Нажмите для зума</span>
+      </div>
+    </div>
+  </details>
+
+  <!-- Optional Modules -->
+  <div class="card" id="modClipboard" style="display:none">
+    <div class="sum-left" style="font-size:14px;font-weight:600;margin-bottom:10px">
+      <svg class="ico" viewBox="0 0 24 24"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>
+      <span>Буфер обмена</span>
+    </div>
+    <textarea id="clipText" rows="2" placeholder="Текст или ссылка для ПК..."></textarea>
+    <div style="display:flex;gap:8px">
+      <button class="btn-primary" style="flex:1" onclick="sendClipboard()">На ПК</button>
+      <button style="flex:1" onclick="readClipboard()">С ПК</button>
+      <button style="flex:1" onclick="copyLocalClip()">Копировать</button>
+    </div>
+  </div>
+
+  <div class="card" id="modRunning" style="display:none">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <span class="sum-left" style="font-size:14px;font-weight:600">
+        <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+        <span>Открытые приложения</span>
+      </span>
+      <span class="ver-pill" id="appsCount">0</span>
+    </div>
+    <div class="list-box" id="runningBox"></div>
+  </div>
+
+  <div class="card" id="modStart" style="display:none">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <span class="sum-left" style="font-size:14px;font-weight:600">
+        <svg class="ico" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+        <span>Пуск (закреплённые и поиск)</span>
+      </span>
+      <button class="btn-xs" onclick="loadStartApps(true)">Обновить</button>
+    </div>
+    <input type="search" id="appSearch" placeholder="Поиск программы..." oninput="filterStartApps()">
+    <div id="startBox"></div>
+  </div>
+
+  <!-- Bottom Accordions -->
+  <details class="card-acc">
+    <summary>
+      <span class="sum-left">
+        <svg class="ico" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+        <span>Подключённые устройства</span>
+      </span>
+      <span class="sum-right">
+        <span class="dev-count"><i></i><span id="devCountNum">0</span></span>
+        <svg class="ico chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+      </span>
+    </summary>
+    <div class="acc-body">
+      <div style="margin-bottom:8px;display:none" id="addDevWrap">
+        <button class="btn-primary btn-full btn-xs" id="addDevBtn" onclick="addDevicePrompt()">+ Добавить устройство (QR)</button>
+      </div>
+      <div class="list-box" id="devicesBox"><div class="app-sub">Пока нет добавленных устройств</div></div>
+    </div>
+  </details>
+
+  <details class="card-acc">
+    <summary>
+      <span class="sum-left">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+        <span>Модули</span>
+      </span>
+      <span class="sum-right"><svg class="ico chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></span>
+    </summary>
+    <div class="acc-body">
+      <div class="mod-list">
+        <label class="mod-row"><span>Скриншот экрана</span><input type="checkbox" id="sw_screenshot" onchange="saveModules()"></label>
+        <label class="mod-row"><span>Скорость сети</span><input type="checkbox" id="sw_network" onchange="saveModules()"></label>
+        <label class="mod-row"><span>Буфер обмена</span><input type="checkbox" id="sw_clipboard" onchange="saveModules()"></label>
+        <label class="mod-row"><span>Открытые приложения</span><input type="checkbox" id="sw_running_apps" onchange="saveModules()"></label>
+        <label class="mod-row"><span>Быстрый запуск (Пуск)</span><input type="checkbox" id="sw_start_menu" onchange="saveModules()"></label>
+      </div>
+    </div>
+  </details>
+
+  <details class="card-acc">
+    <summary>
+      <span class="sum-left">
+        <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span>Настройки</span>
+      </span>
+      <span class="sum-right"><svg class="ico chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></span>
+    </summary>
+    <div class="acc-body">
+      <div class="mod-list">
+        <label class="mod-row"><span>Автозапуск вместе с Windows</span><input type="checkbox" id="sw_autostart" onchange="saveModules()"></label>
+        <label class="mod-row"><span>Открывать панель на ПК даже с устройствами</span><input type="checkbox" id="sw_open_on_start" onchange="saveModules()"></label>
+        <label class="mod-row"><span>Автообновление при запуске</span><input type="checkbox" id="sw_auto_update" onchange="saveModules()"></label>
+        <label class="mod-row"><span>Автообновление страницы (5 сек)</span><input type="checkbox" id="autoRefresh" checked></label>
+      </div>
+      <div class="guide">
+        <b>Как вынести на экран телефона (Chrome):</b><br>
+        Меню <b>⋮</b> → <b>«Добавить на гл. экран»</b> → <b>«Установить»</b>. Пульт появится как отдельное приложение без адресной строки.
+      </div>
+    </div>
+  </details>
+
+  <!-- Fullscreen Lightbox -->
+  <div class="lightbox" id="lightbox" onclick="if(event.target.id==='lbStage') closeLightbox()">
+    <div class="lb-bar">
+      <span class="lb-title" id="lbTitle">Скриншот</span>
+      <button onclick="toggleZoom()" id="zoomBtn">1:1</button>
+      <button class="btn-primary" onclick="takeScreenshot()">Обновить</button>
+      <button onclick="downloadScreenshot()">Скачать</button>
+      <button class="btn-danger" onclick="closeLightbox()">✕</button>
+    </div>
+    <div class="lb-stage" id="lbStage">
+      <img id="lbImg" alt="Полноэкранный скриншот" ondblclick="toggleZoom()">
+    </div>
+  </div>
+
+<script>
+let currentModules = { screenshot: true, network: false, clipboard: false, running_apps: false, start_menu: false };
+let startLoaded = false;
+
+function esc(s) {
+  return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function showMsg(text) {
+  const el = document.getElementById('msg');
+  el.textContent = text;
+  el.style.display = 'block';
+}
+
+function fmtUptime(sec) {
+  const d = Math.floor(sec / 86400);
+  const h = Math.floor((sec % 86400) / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  return d > 0 ? `${d}d ${h}h ${m}m` : `${h}h ${m}m`;
+}
+
+function fmtSpeed(bps) {
+  if (bps >= 1024 * 1024) return (bps / (1024 * 1024)).toFixed(1) + ' МБ/с';
+  return Math.round(bps / 1024) + ' КБ/с';
+}
+
+function fmtRem(sec) {
+  return sec >= 60 ? Math.ceil(sec / 60) + ' мин' : sec + ' сек';
+}
+
+async function apiFetch(url, opts = {}) {
+  const r = await fetch(url, opts);
+  if (r.status === 401) {
+    location.replace('/login');
+    throw new Error('Unauthorized');
+  }
+  return r;
+}
+
+function setOnlineState(online) {
+  document.getElementById('connDot').classList.toggle('offline', !online);
+  document.querySelectorAll('button').forEach(b => {
+    if (b.id !== 'refreshBtn') b.disabled = !online;
+  });
+  if (!online) showMsg('Нет связи с ПК (компьютер выключен или пропал Wi-Fi)');
+}
+
+function applyModulesUI(m, autoUpd, autostart, openStart) {
+  currentModules = m;
+  document.getElementById('sw_screenshot').checked = !!m.screenshot;
+  document.getElementById('sw_network').checked = !!m.network;
+  document.getElementById('sw_clipboard').checked = !!m.clipboard;
+  document.getElementById('sw_running_apps').checked = !!m.running_apps;
+  document.getElementById('sw_start_menu').checked = !!m.start_menu;
+  if (autoUpd !== undefined) document.getElementById('sw_auto_update').checked = !!autoUpd;
+  if (autostart !== undefined) document.getElementById('sw_autostart').checked = !!autostart;
+  if (openStart !== undefined) document.getElementById('sw_open_on_start').checked = !!openStart;
+
+  document.getElementById('modScreenshot').style.display = m.screenshot ? 'block' : 'none';
+  document.getElementById('netRow').style.display = m.network ? 'flex' : 'none';
+  document.getElementById('modClipboard').style.display = m.clipboard ? 'block' : 'none';
+  document.getElementById('modRunning').style.display = m.running_apps ? 'block' : 'none';
+  document.getElementById('modStart').style.display = m.start_menu ? 'block' : 'none';
+
+  if (m.start_menu && !startLoaded) {
+    startLoaded = true;
+    loadStartApps(false);
+  }
+}
+
+async function saveModules() {
+  const payload = {
+    screenshot: document.getElementById('sw_screenshot').checked,
+    network: document.getElementById('sw_network').checked,
+    clipboard: document.getElementById('sw_clipboard').checked,
+    running_apps: document.getElementById('sw_running_apps').checked,
+    start_menu: document.getElementById('sw_start_menu').checked,
+    auto_update: document.getElementById('sw_auto_update').checked,
+    autostart: document.getElementById('sw_autostart').checked,
+    open_on_start_with_devices: document.getElementById('sw_open_on_start').checked
+  };
+  try {
+    const r = await apiFetch('/api/modules', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (r.ok) {
+      const res = await r.json();
+      applyModulesUI(res.modules || res, res.auto_update, res.autostart, res.open_on_start_with_devices);
+      refreshStats();
+    }
+  } catch (e) {}
+}
+
+async function triggerUpdate() {
+  const btn = document.getElementById('updateBtn');
+  btn.disabled = true;
+  btn.textContent = 'Обновление...';
+  try {
+    const r = await apiFetch('/api/update', { method: 'POST' });
+    const d = await r.json();
+    showMsg(d.message || 'Скачиваю и устанавливаю обновление...');
+  } catch (e) {
+    showMsg('Ошибка обновления');
+    btn.disabled = false;
+    btn.textContent = 'Скачать и установить';
+  }
+}
+
+function renderDevices(devices, isLocal) {
+  document.getElementById('addDevWrap').style.display = isLocal ? 'block' : 'none';
+  document.getElementById('devCountNum').textContent = (devices || []).length;
+  const box = document.getElementById('devicesBox');
+  if (!devices || !devices.length) {
+    box.innerHTML = '<div class="app-sub">Пока нет добавленных устройств</div>';
+    return;
+  }
+  let html = devices.map(dev => {
+    const seen = dev.last_seen_unix ? new Date(dev.last_seen_unix * 1000).toLocaleString() : 'ожидает входа';
+    const sub = `${dev.last_ip || 'IP неизвестен'} · ${seen}`;
+    const curBadge = dev.is_current ? '<span class="badge" style="background:#1a472a;color:#56d364">это устройство</span>' : '';
+    const delBtn = isLocal ? `<button class="btn-xs btn-danger" onclick="removeDevice('${esc(dev.id)}')">✕</button>` : '';
+    const qrBtn = isLocal ? `<button class="btn-xs" onclick="location.href='/qr?device=${encodeURIComponent(dev.id)}'">QR</button>` : '';
+    return `
+      <div class="app-item">
+        <div class="app-info">
+          <div class="app-name">${esc(dev.name)}${curBadge}</div>
+          <div class="app-sub">${esc(sub)}</div>
+        </div>
+        ${qrBtn}${delBtn}
+      </div>`;
+  }).join('');
+  if (devices.some(d => d.is_current)) {
+    html += `<button class="btn-danger btn-full btn-xs" style="margin-top:6px" onclick="unlinkSelf()">Отвязать этот телефон</button>`;
+  }
+  box.innerHTML = html;
+}
+
+async function unlinkSelf() {
+  if (!confirm('Отвязать это устройство от ПК и выйти?')) return;
+  try {
+    const r = await apiFetch('/api/devices/unlink', { method: 'POST' });
+    if (r.ok) location.replace('/login');
+  } catch (e) {}
+}
+
+async function addDevicePrompt() {
+  try {
+    const r = await apiFetch('/api/devices/add', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Мой телефон' })
+    });
+    const d = await r.json();
+    if (r.ok && d.id) location.href = '/qr?device=' + encodeURIComponent(d.id);
+    else showMsg(d.error || 'Ошибка добавления');
+  } catch (e) {}
+}
+
+async function removeDevice(id) {
+  if (!confirm('Отозвать доступ у этого устройства?')) return;
+  try {
+    const r = await apiFetch('/api/devices/remove', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id })
+    });
+    if (r.ok) refreshStats();
+  } catch (e) {}
+}
+
+function renderRunning(running) {
+  const box = document.getElementById('runningBox');
+  document.getElementById('appsCount').textContent = (running && running.apps) ? running.apps.length : 0;
+  if (!running || !running.apps) return;
+  box.innerHTML = running.apps.map(a => {
+    const badge = a.has_window ? '<span class="badge">окно</span>' : '<span class="badge tray">фон</span>';
+    const sub = a.title ? `${a.title} · ${a.mem_mb} МБ` : `${a.mem_mb} МБ · процессов: ${a.count}`;
+    const ico = a.exe ? `<img class="app-ico" src="/api/app-icon?path=${encodeURIComponent(a.exe)}" alt="" onerror="this.style.display='none'">` : '';
+    return `
+      <div class="app-item">
+        ${ico}
+        <div class="app-info">
+          <div class="app-name">${esc(a.name)}${badge}</div>
+          <div class="app-sub">${esc(sub)}</div>
+        </div>
+        <button class="btn-xs btn-danger" onclick="closeApp('${esc(a.proc)}')">✕</button>
+      </div>`;
+  }).join('');
+}
+
+async function closeApp(proc) {
+  if (!confirm(`Закрыть ${proc}?`)) return;
+  const r = await apiFetch('/api/close', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ proc })
+  });
+  const d = await r.json();
+  showMsg(d.message || 'Готово');
+  setTimeout(refreshStats, 800);
+}
+
+let startData = { pinned: [], all: [] };
+async function loadStartApps(force = false) {
+  const r = await apiFetch('/api/apps' + (force ? '?refresh=1' : ''));
+  if (!r.ok) return;
+  startData = await r.json();
+  filterStartApps();
+}
+
+function filterStartApps() {
+  const q = (document.getElementById('appSearch').value || '').trim().toLowerCase();
+  const box = document.getElementById('startBox');
+  if (q) {
+    const list = (startData.all || []).filter(a => a.name.toLowerCase().includes(q)).slice(0, 40);
+    window._launchTargets = list;
+    box.innerHTML = list.length
+      ? '<div class="start-grid">' + list.map((a, i) => `<button class="start-btn" onclick="launchApp(${i})"><img src="/api/app-icon?path=${encodeURIComponent(a.path)}" alt="" onerror="this.style.display='none'"><span>${esc(a.name)}</span></button>`).join('') + '</div>'
+      : '<div class="app-sub">Ничего не найдено</div>';
+    return;
+  }
+  const groups = startData.pinned || [];
+  if (!groups.length) {
+    const fb = (startData.all || []).slice(0, 24);
+    window._launchTargets = fb;
+    box.innerHTML = '<div class="start-grid">' + fb.map((a, i) => `<button class="start-btn" onclick="launchApp(${i})"><img src="/api/app-icon?path=${encodeURIComponent(a.path)}" alt="" onerror="this.style.display='none'"><span>${esc(a.name)}</span></button>`).join('') + '</div>';
+    return;
+  }
+  const flat = [];
+  let html = '';
+  groups.forEach(g => {
+    html += `<div class="tiles-group-title">${esc(g.name)}</div><div class="tiles-grid">`;
+    (g.tiles || []).forEach(t => {
+      const idx = flat.length;
+      flat.push(t);
+      html += `<button class="tile-btn" onclick="launchApp(${idx})"><img src="/api/app-icon?path=${encodeURIComponent(t.path)}" alt="" onerror="this.style.display='none'"><span>${esc(t.name)}</span></button>`;
+    });
+    html += '</div>';
+  });
+  window._launchTargets = flat;
+  box.innerHTML = html;
+}
+
+async function launchApp(idx) {
+  const item = (window._launchTargets || [])[idx];
+  if (!item || !confirm(`Запустить «${item.name}»?`)) return;
+  const r = await apiFetch('/api/launch', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path: item.path })
+  });
+  const d = await r.json();
+  showMsg(d.message || 'Запущено');
+}
+
+async function readClipboard() {
+  const r = await apiFetch('/api/clipboard');
+  const d = await r.json();
+  document.getElementById('clipText').value = d.text || '';
+  showMsg(d.text ? 'Буфер ПК загружен' : 'Буфер ПК пуст');
+}
+
+async function sendClipboard() {
+  const text = document.getElementById('clipText').value;
+  const r = await apiFetch('/api/clipboard', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text })
+  });
+  const d = await r.json();
+  showMsg(d.ok ? 'Скопировано в буфер ПК' : 'Ошибка');
+}
+
+async function copyLocalClip() {
+  const el = document.getElementById('clipText');
+  try { await navigator.clipboard.writeText(el.value); showMsg('Скопировано в буфер телефона'); }
+  catch (e) { el.select(); document.execCommand('copy'); showMsg('Скопировано'); }
+}
+
+async function refreshStats() {
+  try {
+    const r = await apiFetch('/api/stats');
+    if (!r.ok) { setOnlineState(false); return; }
+    setOnlineState(true);
+    const d = await r.json();
+    if (d.version) document.getElementById('verBadge').textContent = 'v' + d.version;
+    if (d.modules) applyModulesUI(d.modules, d.auto_update, d.autostart, d.open_on_start_with_devices);
+    if (d.update && d.update.update_available) {
+      document.getElementById('updateBanner').style.display = 'block';
+      const stMap = { downloading: 'Скачивание...', installing: 'Установка и перезапуск...' };
+      document.getElementById('updateText').textContent = stMap[d.update.status] || (`Доступна версия v${d.update.latest_version}`);
+    } else {
+      document.getElementById('updateBanner').style.display = 'none';
+    }
+
+    document.getElementById('uptime').textContent = fmtUptime(d.uptime_sec);
+    document.getElementById('cpuVal').textContent = Math.round(d.cpu_pct) + '%';
+    document.getElementById('cpuBar').style.width = Math.min(100, d.cpu_pct) + '%';
+
+    document.getElementById('ramVal').innerHTML = `${d.ram_used_gb} <span class="res-sub">/ ${Math.round(d.ram_total_gb)} GB</span>`;
+    document.getElementById('ramBar').style.width = Math.min(100, d.ram_pct) + '%';
+
+    if (d.gpu) {
+      const t = d.gpu.temp_c !== null ? d.gpu.temp_c + '°C' : '--';
+      const l = d.gpu.load_pct ?? '--';
+      document.getElementById('gpuTemp').innerHTML = `${t} <span class="res-sub">/ ${l}%</span>`;
+      document.getElementById('gpuBar').style.width = Math.min(100, d.gpu.load_pct || 0) + '%';
+    } else {
+      document.getElementById('gpuTemp').textContent = 'N/A';
+      document.getElementById('gpuBar').style.width = '0%';
+    }
+
+    if (d.net) {
+      document.getElementById('netDown').textContent = fmtSpeed(d.net.down_bps || 0);
+      document.getElementById('netUp').textContent = fmtSpeed(d.net.up_bps || 0);
+    }
+
+    if (d.running) renderRunning(d.running);
+    renderDevices(d.devices || [], !!d.is_local);
+
+    if (d.power_pending) {
+      showMsg(`Активен таймер (${d.power_pending}): осталось ${fmtRem(d.power_remaining_sec)}.`);
+    }
+  } catch (e) {
+    setOnlineState(false);
+  }
+}
+
+let lastShotUrl = null;
+let lastShotExt = 'jpg';
+async function takeScreenshot() {
+  const fmt = document.getElementById('shotFmt').value;
+  showMsg('Снимаю экран...');
+  try {
+    const r = await apiFetch('/api/screenshot?fmt=' + encodeURIComponent(fmt) + '&ts=' + Date.now());
+    if (!r.ok) {
+      const err = await r.json().catch(() => ({}));
+      showMsg('Ошибка: ' + (err.error || r.status));
+      return;
+    }
+    lastShotExt = fmt === 'png' ? 'png' : 'jpg';
+    const blob = await r.blob();
+    if (lastShotUrl) URL.revokeObjectURL(lastShotUrl);
+    lastShotUrl = URL.createObjectURL(blob);
+    document.getElementById('shotImg').src = lastShotUrl;
+    document.getElementById('lbImg').src = lastShotUrl;
+    document.getElementById('lbTitle').textContent = 'Скриншот ' + new Date().toLocaleTimeString();
+    document.getElementById('shotWrap').style.display = 'block';
+    document.getElementById('dlBtn').style.display = 'inline-flex';
+    document.getElementById('msg').style.display = 'none';
+  } catch (e) {
+    showMsg('Ошибка: ' + e.message);
+  }
+}
+
+function openLightbox() { if (lastShotUrl) document.getElementById('lightbox').classList.add('open'); }
+function closeLightbox() { document.getElementById('lightbox').classList.remove('open'); }
+function toggleZoom() {
+  const st = document.getElementById('lbStage');
+  const zoomed = st.classList.toggle('zoom100');
+  document.getElementById('zoomBtn').textContent = zoomed ? 'Вписать' : '1:1';
+}
+function downloadScreenshot() {
+  if (!lastShotUrl) return;
+  const a = document.createElement('a');
+  a.href = lastShotUrl;
+  a.download = 'pc_screen_' + new Date().toISOString().slice(0,19).replace(/[:T]/g,'-') + '.' + lastShotExt;
+  a.click();
+}
+function confirmShutdown() {
+  const sec = parseInt(document.getElementById('shutdownDelay').value, 10) || 10;
+  const label = sec >= 60 ? `${sec / 60} мин` : `${sec} сек`;
+  if (confirm(`Выключить ПК через ${label}?`)) sendPower('shutdown', sec);
+}
+function confirmPower(action, text) { if (confirm(text)) sendPower(action); }
+async function sendPower(action, delaySec = 10) {
+  const r = await apiFetch('/api/power', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action, delay_sec: delaySec })
+  });
+  const d = await r.json();
+  showMsg(d.message || 'Готово');
+}
+
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeLightbox(); });
+refreshStats();
+setInterval(() => {
+  if (document.getElementById('autoRefresh').checked && !document.hidden) refreshStats();
+}, 5000);
+</script>
+</body>
+</html>

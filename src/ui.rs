@@ -1,3 +1,4 @@
+use crate::win_api::RouterNetInfo;
 use qrcode::render::svg;
 use qrcode::QrCode;
 
@@ -14,14 +15,17 @@ pub fn render_qr_svg(url: &str) -> String {
 }
 
 pub fn render_qr_page(
-    primary_ip: &str,
-    extra_ips: &[String],
+    net: &RouterNetInfo,
     port: u16,
     token: &str,
     enabled: bool,
     device_name: Option<&str>,
     device_id: Option<&str>,
+    ip_changed: bool,
+    old_ip: Option<&str>,
 ) -> String {
+    let primary_ip = net.lan_ip.as_str();
+    let extra_ips = &net.extra_ips;
     let main_url = format!("http://{}:{}/auth?token={}", primary_ip, port, token);
     let main_svg = render_qr_svg(&main_url);
     let main_card = format!(
@@ -70,6 +74,57 @@ pub fn render_qr_page(
     } else {
         r#"<span class="badge off">Сервер на паузе (включите в трее)</span>"#
     };
+    let ip_changed_banner = if ip_changed {
+        let old_label = escape_html(old_ip.unwrap_or("прежний"));
+        let new_label = escape_html(primary_ip);
+        format!(
+            r#"<div class="ip-alert">
+                <b>Локальный IP компьютера изменился ({old_label} → {new_label})!</b><br>
+                Отсканируйте QR-код на телефоне заново, чтобы обновить адрес. Чтобы это больше не повторялось — закрепите постоянный IP в роутере по инструкции ниже.
+            </div>"#,
+            old_label = old_label,
+            new_label = new_label
+        )
+    } else {
+        String::new()
+    };
+
+    let gw_html = match net.gateway_ip.as_deref() {
+        Some(gw) => format!(
+            r#"<a href="http://{gw}" target="_blank" style="color:#58a6ff">http://{gw}</a>"#,
+            gw = escape_html(gw)
+        ),
+        None => "<code>192.168.0.1</code> или <code>192.168.1.1</code>".to_string(),
+    };
+    let mac_html = net
+        .mac_addr
+        .as_deref()
+        .map(escape_html)
+        .unwrap_or_else(|| "см. в настройках сети".to_string());
+    let router_open_attr = if ip_changed { " open" } else { "" };
+    let router_cls = if ip_changed {
+        "extra-nets router-highlight"
+    } else {
+        "extra-nets"
+    };
+    let router_help_block = format!(
+        r#"<details class="{cls}"{open_attr}>
+            <summary>Как закрепить постоянный IP компьютера в роутере</summary>
+            <div style="margin-top:12px;font-size:13px;color:#8b949e;line-height:1.6">
+              1. Откройте настройки роутера в браузере: {gw_html}<br>
+              2. Перейдите в раздел <b>LAN / DHCP → Резервация IP (DHCP Reservation / Привязка MAC и IP)</b>.<br>
+              3. Добавьте правило с данными этого компьютера:<br>
+              &nbsp;&nbsp;• <b>IP-адрес:</b> <code>{ip_esc}</code><br>
+              &nbsp;&nbsp;• <b>MAC-адрес:</b> <code>{mac_html}</code>
+            </div>
+        </details>"#,
+        cls = router_cls,
+        open_attr = router_open_attr,
+        gw_html = gw_html,
+        ip_esc = escape_html(primary_ip),
+        mac_html = mac_html,
+    );
+
     let heading = match device_name {
         Some(n) => format!("Подключение устройства: {}", escape_html(n)),
         None => "Подключение смартфона к PC Control".to_string(),
@@ -175,6 +230,12 @@ pub fn render_qr_page(
     background: #0d1117; color: #e6edf3; font-size: 14px; outline: none;
   }}
   .dev-wait {{ margin-top: 10px; font-size: 12px; color: #58a6ff; }}
+  .ip-alert {{
+    background: #2b2111; border: 1px solid #9e6a03; color: #f2cc60;
+    border-radius: 12px; padding: 14px 16px; margin-bottom: 18px; font-size: 14px; line-height: 1.5;
+  }}
+  .router-highlight {{ border-color: #9e6a03 !important; background: #1c1912 !important; }}
+  .router-highlight summary {{ color: #f2cc60 !important; }}
 </style>
 </head>
 <body>
@@ -183,6 +244,7 @@ pub fn render_qr_page(
     <h1>{heading}</h1>
     {status_badge}
   </div>
+  {ip_changed_banner}
   <div class="note">
     1. Отсканируйте QR-код камерой телефона (в домашнем Wi-Fi) и откройте ссылку в <b>Google Chrome</b>.<br>
     2. Вход выполнится автоматически — токен сохранится в защищённую <b>HttpOnly cookie</b>.<br>
@@ -192,6 +254,7 @@ pub fn render_qr_page(
   </div>
   {device_block}
   {main_card}
+  {router_help_block}
   {extra_block}
   <div class="actions">
     <a class="btn-link btn-primary" href="/auth?token={token_html}">Открыть пульт на этом ПК</a>
@@ -205,8 +268,10 @@ pub fn render_qr_page(
 </html>"#,
         heading = heading,
         status_badge = status_badge,
+        ip_changed_banner = ip_changed_banner,
         device_block = device_block,
         main_card = main_card,
+        router_help_block = router_help_block,
         extra_block = extra_block,
         token_html = escape_html(token)
     )

@@ -7,14 +7,14 @@ mod ui;
 mod updater;
 mod win_api;
 
-use config::{load_config, SharedState};
+use config::{load_config, save_config, SharedState};
 use server::spawn_http_server;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::time::Duration;
 use tray::run_tray_loop;
 use updater::{parse_semver, spawn_startup_update_check, CURRENT_VERSION};
-use win_api::open_url_in_browser;
+use win_api::{get_router_net_info, open_url_in_browser};
 use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
 use windows_sys::Win32::System::Threading::CreateMutexW;
 
@@ -74,14 +74,47 @@ fn main() {
     }
 
     let silent = std::env::args().any(|a| a == "--silent" || a == "--minimized");
+    let has_devices = !cfg.devices.is_empty();
     let should_open_browser =
-        !silent && (cfg.devices.is_empty() || cfg.open_on_start_with_devices);
+        !silent && (!has_devices || cfg.open_on_start_with_devices);
 
-    let state = SharedState::new(cfg);
+    // Wait briefly for LAN IP on autostart if network is still coming up
+    let mut lan_ip = get_router_net_info().lan_ip;
+    if lan_ip == "127.0.0.1" {
+        for _ in 0..4 {
+            std::thread::sleep(Duration::from_secs(1));
+            lan_ip = get_router_net_info().lan_ip;
+            if lan_ip != "127.0.0.1" {
+                break;
+            }
+        }
+    }
+
+    let mut cfg_mut = cfg;
+    let mut ip_changed_old: Option<String> = None;
+    if lan_ip != "127.0.0.1" {
+        if let Some(ref prev) = cfg_mut.last_lan_ip {
+            if prev != &lan_ip && has_devices {
+                ip_changed_old = Some(prev.clone());
+            }
+        }
+        if cfg_mut.last_lan_ip.as_deref() != Some(lan_ip.as_str()) {
+            cfg_mut.last_lan_ip = Some(lan_ip);
+            save_config(&cfg_mut);
+        }
+    }
+
+    let state = SharedState::new(cfg_mut);
     let port = spawn_http_server(state.clone());
     spawn_startup_update_check(state.clone());
 
-    let startup_msg = if should_open_browser {
+    let startup_msg = if let Some(old_ip) = ip_changed_old {
+        open_url_in_browser(&format!(
+            "http://127.0.0.1:{}/qr?ip_changed=1&old={}",
+            port, old_ip
+        ));
+        "Сменился локальный IP компьютера — откройте новый QR-код для телефона"
+    } else if should_open_browser {
         open_url_in_browser(&format!("http://127.0.0.1:{}/qr", port));
         "PC-Control запущено, открываю панель управления в браузере..."
     } else {
