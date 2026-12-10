@@ -71,7 +71,8 @@ pub fn generate_token() -> String {
 pub fn load_config() -> AppConfig {
     let path = config_path();
     if let Ok(text) = fs::read_to_string(&path) {
-        if let Ok(mut cfg) = serde_json::from_str::<AppConfig>(&text) {
+        let clean = text.trim_start_matches('\u{feff}');
+        if let Ok(mut cfg) = serde_json::from_str::<AppConfig>(clean) {
             if cfg.token.trim().is_empty() {
                 cfg.token = generate_token();
                 save_config(&cfg);
