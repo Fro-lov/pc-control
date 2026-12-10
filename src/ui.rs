@@ -1,36 +1,77 @@
 use qrcode::render::svg;
 use qrcode::QrCode;
 
-pub fn render_qr_page(ips: &[String], port: u16, token: &str, enabled: bool) -> String {
-    let mut cards = String::new();
-    for ip in ips {
-        let url = format!("http://{}:{}/auth?token={}", ip, port, token);
-        let qr_svg = QrCode::new(url.as_bytes())
-            .map(|c| {
-                c.render::<svg::Color>()
-                    .min_dimensions(210, 210)
-                    .dark_color(svg::Color("#0f1117"))
-                    .light_color(svg::Color("#ffffff"))
-                    .build()
-            })
-            .unwrap_or_default();
-        cards.push_str(&format!(
-            r#"<div class="qr-card">
-                <div class="qr-ip">{ip}:{port}</div>
-                <div class="qr-box">{qr_svg}</div>
-                <div class="qr-url"><code>{url}</code></div>
-            </div>"#,
-            ip = escape_html(ip),
-            port = port,
-            qr_svg = qr_svg,
-            url = escape_html(&url),
-        ));
-    }
+pub fn render_qr_svg(url: &str) -> String {
+    QrCode::new(url.as_bytes())
+        .map(|c| {
+            c.render::<svg::Color>()
+                .min_dimensions(220, 220)
+                .dark_color(svg::Color("#0f1117"))
+                .light_color(svg::Color("#ffffff"))
+                .build()
+        })
+        .unwrap_or_default()
+}
+
+pub fn render_qr_page(
+    primary_ip: &str,
+    extra_ips: &[String],
+    port: u16,
+    token: &str,
+    enabled: bool,
+    device_name: Option<&str>,
+) -> String {
+    let main_url = format!("http://{}:{}/auth?token={}", primary_ip, port, token);
+    let main_svg = render_qr_svg(&main_url);
+    let main_card = format!(
+        r#"<div class="qr-card main">
+            <div class="qr-ip">Wi-Fi / Роутер: {ip}:{port}</div>
+            <div class="qr-box">{svg}</div>
+            <div class="qr-url"><code>{url}</code></div>
+        </div>"#,
+        ip = escape_html(primary_ip),
+        port = port,
+        svg = main_svg,
+        url = escape_html(&main_url),
+    );
+
+    let extra_block = if extra_ips.is_empty() {
+        String::new()
+    } else {
+        let mut items = String::new();
+        for ip in extra_ips {
+            let u = format!("http://{}:{}/auth?token={}", ip, port, token);
+            let s = render_qr_svg(&u);
+            items.push_str(&format!(
+                r#"<div class="qr-card">
+                    <div class="qr-ip">{ip}:{port}</div>
+                    <div class="qr-box">{svg}</div>
+                    <div class="qr-url"><code>{url}</code></div>
+                </div>"#,
+                ip = escape_html(ip),
+                port = port,
+                svg = s,
+                url = escape_html(&u),
+            ));
+        }
+        format!(
+            r#"<details class="extra-nets">
+                <summary>Другие сети (VPN / доп. интерфейсы: {cnt})</summary>
+                <div class="grid" style="margin-top:14px">{items}</div>
+            </details>"#,
+            cnt = extra_ips.len(),
+            items = items
+        )
+    };
 
     let status_badge = if enabled {
         r#"<span class="badge ok">Сервер активен</span>"#
     } else {
         r#"<span class="badge off">Сервер на паузе (включите в трее)</span>"#
+    };
+    let heading = match device_name {
+        Some(n) => format!("Подключение устройства: {}", escape_html(n)),
+        None => "Подключение смартфона к PC Control".to_string(),
     };
 
     format!(
@@ -39,15 +80,15 @@ pub fn render_qr_page(ips: &[String], port: u16, token: &str, enabled: bool) -> 
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>PC Control — Подключение телефона</title>
+<title>PC Control — Подключение</title>
 <style>
   body {{
     margin: 0; padding: 24px; background: #0d1117; color: #e6edf3;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   }}
-  .wrap {{ max-width: 820px; margin: 0 auto; }}
+  .wrap {{ max-width: 720px; margin: 0 auto; }}
   .head {{ display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; }}
-  h1 {{ margin: 0; font-size: 22px; }}
+  h1 {{ margin: 0; font-size: 21px; }}
   .badge {{ font-size: 13px; padding: 6px 12px; border-radius: 999px; font-weight: 600; }}
   .badge.ok {{ background: #1a472a; color: #56d364; border: 1px solid #2ea043; }}
   .badge.off {{ background: #491a1a; color: #ff7b72; border: 1px solid #da3633; }}
@@ -56,17 +97,21 @@ pub fn render_qr_page(ips: &[String], port: u16, token: &str, enabled: bool) -> 
     padding: 14px 16px; margin-bottom: 18px; font-size: 14px; color: #8b949e; line-height: 1.5;
   }}
   .note b {{ color: #e6edf3; }}
-  .grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }}
+  .grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; }}
   .qr-card {{
     background: #161b22; border: 1px solid #30363d; border-radius: 14px;
-    padding: 16px; text-align: center;
+    padding: 18px; text-align: center;
   }}
+  .qr-card.main {{ max-width: 360px; margin: 0 auto; border-color: #2b456b; }}
   .qr-ip {{ font-size: 15px; font-weight: 700; margin-bottom: 12px; color: #58a6ff; }}
-  .qr-box {{
-    display: inline-block; background: #fff; padding: 12px; border-radius: 12px;
-  }}
+  .qr-box {{ display: inline-block; background: #fff; padding: 12px; border-radius: 12px; }}
   .qr-url {{ margin-top: 12px; word-break: break-all; font-size: 11px; color: #8b949e; }}
-  .actions {{ margin-top: 18px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }}
+  .extra-nets {{
+    margin-top: 18px; background: #161b22; border: 1px solid #30363d;
+    border-radius: 12px; padding: 12px 16px;
+  }}
+  .extra-nets summary {{ cursor: pointer; font-weight: 600; font-size: 13px; color: #8b949e; }}
+  .actions {{ margin-top: 18px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: center; }}
   button, .btn-link {{
     padding: 10px 16px; border-radius: 10px; border: 1px solid #30363d;
     background: #21262d; color: #e6edf3; font-weight: 600; cursor: pointer;
@@ -79,27 +124,30 @@ pub fn render_qr_page(ips: &[String], port: u16, token: &str, enabled: bool) -> 
 <body>
 <div class="wrap">
   <div class="head">
-    <h1>Подключение смартфона к PC Control</h1>
+    <h1>{heading}</h1>
     {status_badge}
   </div>
   <div class="note">
-    1. Отсканируйте QR-код камерой телефона (в том же Wi-Fi) и откройте ссылку в <b>Google Chrome</b>.<br>
-    2. Токен автоматически сохранится в защищённую <b>HttpOnly cookie</b> и исчезнет из адресной строки.<br>
+    1. Отсканируйте QR-код камерой телефона (в домашнем Wi-Fi) и откройте ссылку в <b>Google Chrome</b>.<br>
+    2. Вход выполнится автоматически — токен сохранится в защищённую <b>HttpOnly cookie</b>.<br>
     3. Страница <code>/qr</code> доступна только локально с этого ПК (<code>127.0.0.1</code>).<br>
     4. Токен для ручного ввода: <code>{token_html}</code>
   </div>
-  <div class="grid">{cards}</div>
+  {main_card}
+  {extra_block}
   <div class="actions">
     <a class="btn-link btn-primary" href="/auth?token={token_html}">Открыть пульт на этом ПК</a>
     <form method="POST" action="/qr/rotate">
-      <button type="submit">Перевыпустить токен и обновить QR</button>
+      <button type="submit">Сбросить общий токен</button>
     </form>
   </div>
 </div>
 </body>
 </html>"#,
+        heading = heading,
         status_badge = status_badge,
-        cards = cards,
+        main_card = main_card,
+        extra_block = extra_block,
         token_html = escape_html(token)
     )
 }
@@ -472,6 +520,14 @@ pub const DASHBOARD_HTML: &str = r###"<!doctype html>
     <div id="startBox"></div>
   </div>
 
+  <div class="card">
+    <div class="card-title">
+      <span>Подключённые устройства</span>
+      <button class="btn-xs btn-primary" id="addDevBtn" style="display:none" onclick="addDevicePrompt()">+ Добавить устройство</button>
+    </div>
+    <div class="list-box" id="devicesBox"><div class="stat-sub">Нет добавленных устройств</div></div>
+  </div>
+
   <details>
     <summary>Настройки модулей (вкл / выкл без нагрузки)</summary>
     <div class="mod-list">
@@ -606,6 +662,61 @@ async function triggerUpdate() {
     btn.disabled = false;
     btn.textContent = 'Скачать, а затем установить обновление';
   }
+}
+
+function renderDevices(devices, isLocal) {
+  const addBtn = document.getElementById('addDevBtn');
+  const box = document.getElementById('devicesBox');
+  addBtn.style.display = isLocal ? 'inline-block' : 'none';
+  if (!devices || !devices.length) {
+    box.innerHTML = '<div class="stat-sub">Пока нет добавленных устройств</div>';
+    return;
+  }
+  box.innerHTML = devices.map(dev => {
+    const seen = dev.last_seen_unix ? new Date(dev.last_seen_unix * 1000).toLocaleString() : 'ещё не входило';
+    const sub = `${dev.last_ip || 'IP неизвестен'} · ${seen}`;
+    const delBtn = isLocal ? `<button class="btn-xs btn-danger" onclick="removeDevice('${esc(dev.id)}')">✕</button>` : '';
+    const qrBtn = isLocal ? `<button class="btn-xs" onclick="location.href='/qr?device=${encodeURIComponent(dev.id)}'">QR</button>` : '';
+    return `
+      <div class="app-item">
+        <div class="app-info">
+          <div class="app-name">${esc(dev.name)}</div>
+          <div class="app-sub">${esc(sub)}</div>
+        </div>
+        ${qrBtn}
+        ${delBtn}
+      </div>`;
+  }).join('');
+}
+
+async function addDevicePrompt() {
+  const name = prompt('Название устройства (например, Телефон):', 'Мой телефон');
+  if (!name || !name.trim()) return;
+  try {
+    const r = await apiFetch('/api/devices/add', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: name.trim() })
+    });
+    const d = await r.json();
+    if (r.ok && d.id) {
+      location.href = '/qr?device=' + encodeURIComponent(d.id);
+    } else {
+      showMsg(d.error || 'Ошибка добавления');
+    }
+  } catch (e) {}
+}
+
+async function removeDevice(id) {
+  if (!confirm('Отозвать доступ у этого устройства?')) return;
+  try {
+    const r = await apiFetch('/api/devices/remove', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id })
+    });
+    if (r.ok) refreshStats();
+  } catch (e) {}
 }
 
 function renderRunning(running) {
@@ -762,6 +873,7 @@ async function refreshStats() {
     }
 
     if (d.running) renderRunning(d.running);
+    renderDevices(d.devices || [], !!d.is_local);
 
     if (d.power_pending) {
       showMsg(`Активен таймер (${d.power_pending}): осталось ${fmtRem(d.power_remaining_sec)}.`);

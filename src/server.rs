@@ -1,10 +1,11 @@
-use crate::config::{constant_time_eq, generate_token, save_config, ModulesConfig, SharedState};
+use crate::config::{constant_time_eq, generate_token, save_config, DeviceEntry, ModulesConfig, SharedState};
 use crate::ui::{render_qr_page, DASHBOARD_HTML, LOGIN_HTML};
 use crate::updater::{download_and_install, UpdateState, CURRENT_VERSION};
 use crate::win_api::{
     capture_screen, collect_start_apps, default_app_icon_png, enum_visible_windows,
-    extract_icon_png, get_clipboard_text, get_local_ips, launch_shortcut, lock_workstation,
-    monitor_off, query_nvidia_gpu, set_clipboard_text, StartAppsPayload, CREATE_NO_WINDOW,
+    extract_icon_png, get_clipboard_text, get_primary_and_extra_ips, launch_shortcut,
+    lock_workstation, monitor_off, query_nvidia_gpu, set_clipboard_text, StartAppsPayload,
+    CREATE_NO_WINDOW,
 };
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -44,10 +45,20 @@ struct NetSpeed {
 }
 
 #[derive(Serialize)]
+struct DeviceView {
+    id: String,
+    name: String,
+    last_ip: Option<String>,
+    last_seen_unix: Option<u64>,
+}
+
+#[derive(Serialize)]
 struct StatsPayload {
     version: String,
     auto_update: bool,
     update: UpdateState,
+    is_local: bool,
+    devices: Vec<DeviceView>,
     cpu_pct: f32,
     cpu_cores: usize,
     ram_used_gb: f64,
@@ -183,10 +194,41 @@ fn make_session_cookie(token: &str) -> Header {
     header(
         "Set-Cookie",
         &format!(
-            "{}={}; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000",
+            "{}={}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000",
             COOKIE_NAME, token
         ),
     )
+}
+
+fn validate_token_and_touch(state: &SharedState, provided: &str, remote_ip: IpAddr) -> Option<String> {
+    let mut cfg = state.cfg.lock().unwrap();
+    if constant_time_eq(provided, &cfg.token) {
+        return Some(cfg.token.clone());
+    }
+    let now_unix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let ip_str = remote_ip.to_string();
+    let mut matched = None;
+    let mut dirty = false;
+    for dev in cfg.devices.iter_mut() {
+        if constant_time_eq(provided, &dev.token) {
+            matched = Some(dev.token.clone());
+            let need_update = dev.last_ip.as_deref() != Some(ip_str.as_str())
+                || dev.last_seen_unix.map(|t| now_unix.saturating_sub(t) > 60).unwrap_or(true);
+            if need_update {
+                dev.last_ip = Some(ip_str);
+                dev.last_seen_unix = Some(now_unix);
+                dirty = true;
+            }
+            break;
+        }
+    }
+    if dirty {
+        save_config(&cfg);
+    }
+    matched
 }
 
 fn read_body_json(req: &mut Request) -> serde_json::Value {
@@ -219,12 +261,26 @@ fn handle_request(
             return;
         }
         let port = state.active_port.load(Ordering::Relaxed);
-        let (token, enabled) = {
+        let dev_id = query.get("device").map(|s| s.as_str()).unwrap_or("");
+        let (token, enabled, dev_name) = {
             let cfg = state.cfg.lock().unwrap();
-            (cfg.token.clone(), cfg.enabled)
+            if !dev_id.is_empty() {
+                if let Some(d) = cfg.devices.iter().find(|x| x.id == dev_id) {
+                    (d.token.clone(), cfg.enabled, Some(d.name.clone()))
+                } else {
+                    (cfg.token.clone(), cfg.enabled, None)
+                }
+            } else {
+                (cfg.token.clone(), cfg.enabled, None)
+            }
         };
-        let ips = get_local_ips();
-        send_html(req, 200, render_qr_page(&ips, port, &token, enabled), vec![]);
+        let (primary_ip, extra_ips) = get_primary_and_extra_ips();
+        send_html(
+            req,
+            200,
+            render_qr_page(&primary_ip, &extra_ips, port, &token, enabled, dev_name.as_deref()),
+            vec![],
+        );
         return;
     }
 
@@ -264,9 +320,9 @@ fn handle_request(
     }
 
     // Check if server is paused from tray
-    let (expected_token, enabled, auto_update, modules) = {
+    let (enabled, auto_update, modules) = {
         let cfg = state.cfg.lock().unwrap();
-        (cfg.token.clone(), cfg.enabled, cfg.auto_update, cfg.modules.clone())
+        (cfg.enabled, cfg.auto_update, cfg.modules.clone())
     };
 
     if !enabled {
@@ -285,12 +341,13 @@ fn handle_request(
         return;
     }
 
-    // QR auth endpoint: /auth?token=... -> sets HttpOnly cookie & redirects to /
+    // QR auth endpoint: /auth?token=... -> sets HttpOnly cookie & redirects via 200 OK HTML
     if path == "/auth" && method == Method::Get {
         let provided = query.get("token").map(|s| s.as_str()).unwrap_or("");
-        if constant_time_eq(provided, &expected_token) {
+        if let Some(valid_tok) = validate_token_and_touch(&state, provided, remote_ip) {
             state.limiter.lock().unwrap().reset(remote_ip);
-            redirect(req, "/", vec![make_session_cookie(&expected_token)]);
+            let html = r#"<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=/"></head><body style="background:#0d1117;color:#e6edf3;font-family:sans-serif;padding:24px">Вход выполнен, перенаправление...<script>location.replace('/');</script></body></html>"#.to_string();
+            send_html(req, 200, html, vec![make_session_cookie(&valid_tok)]);
         } else {
             state.limiter.lock().unwrap().record_fail(remote_ip);
             redirect(req, "/login", vec![]);
@@ -306,13 +363,13 @@ fn handle_request(
     if path == "/api/login" && method == Method::Post {
         let body = read_body_json(&mut req);
         let provided = body.get("token").and_then(|v| v.as_str()).unwrap_or("");
-        if constant_time_eq(provided, &expected_token) {
+        if let Some(valid_tok) = validate_token_and_touch(&state, provided, remote_ip) {
             state.limiter.lock().unwrap().reset(remote_ip);
             send_json(
                 req,
                 200,
                 &serde_json::json!({"ok": true}),
-                vec![make_session_cookie(&expected_token)],
+                vec![make_session_cookie(&valid_tok)],
             );
         } else {
             state.limiter.lock().unwrap().record_fail(remote_ip);
@@ -325,8 +382,8 @@ fn handle_request(
     let cookie_tok = extract_cookie_token(&req);
     let authed = cookie_tok
         .as_deref()
-        .map(|t| constant_time_eq(t, &expected_token))
-        .unwrap_or(false);
+        .and_then(|t| validate_token_and_touch(&state, t, remote_ip))
+        .is_some();
 
     if path == "/" && method == Method::Get {
         if !authed {
@@ -462,10 +519,25 @@ fn handle_request(
             };
 
             let update_info = state.update.lock().unwrap().clone();
+            let devices: Vec<DeviceView> = state
+                .cfg
+                .lock()
+                .unwrap()
+                .devices
+                .iter()
+                .map(|d| DeviceView {
+                    id: d.id.clone(),
+                    name: d.name.clone(),
+                    last_ip: d.last_ip.clone(),
+                    last_seen_unix: d.last_seen_unix,
+                })
+                .collect();
             let payload = StatsPayload {
                 version: CURRENT_VERSION.to_string(),
                 auto_update,
                 update: update_info,
+                is_local: is_loopback(remote_ip),
+                devices,
                 cpu_pct: (m.sys.global_cpu_usage() * 10.0).round() / 10.0,
                 cpu_cores: m.sys.cpus().len(),
                 ram_used_gb: (ram_used * 10.0).round() / 10.0,
@@ -480,6 +552,47 @@ fn handle_request(
                 power_remaining_sec: rem_sec,
             };
             send_json(req, 200, &payload, vec![]);
+        }
+        (Method::Post, "/api/devices/add") => {
+            if !is_loopback(remote_ip) {
+                send_json(req, 403, &serde_json::json!({"error": "Только с ПК"}), vec![]);
+                return;
+            }
+            let body = read_body_json(&mut req);
+            let name = body
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Устройство")
+                .trim()
+                .to_string();
+            let id = generate_token()[..10].to_string();
+            let tok = generate_token();
+            {
+                let mut cfg = state.cfg.lock().unwrap();
+                cfg.devices.push(DeviceEntry {
+                    id: id.clone(),
+                    name: if name.is_empty() { "Устройство".into() } else { name },
+                    token: tok,
+                    last_ip: None,
+                    last_seen_unix: None,
+                });
+                save_config(&cfg);
+            }
+            send_json(req, 200, &serde_json::json!({"ok": true, "id": id}), vec![]);
+        }
+        (Method::Post, "/api/devices/remove") => {
+            if !is_loopback(remote_ip) {
+                send_json(req, 403, &serde_json::json!({"error": "Только с ПК"}), vec![]);
+                return;
+            }
+            let body = read_body_json(&mut req);
+            let id = body.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            {
+                let mut cfg = state.cfg.lock().unwrap();
+                cfg.devices.retain(|d| d.id != id);
+                save_config(&cfg);
+            }
+            send_json(req, 200, &serde_json::json!({"ok": true}), vec![]);
         }
         (Method::Post, "/api/modules") => {
             let body = read_body_json(&mut req);

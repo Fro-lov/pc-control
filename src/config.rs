@@ -32,6 +32,15 @@ impl Default for ModulesConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeviceEntry {
+    pub id: String,
+    pub name: String,
+    pub token: String,
+    pub last_ip: Option<String>,
+    pub last_seen_unix: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppConfig {
     pub port: u16,
@@ -39,6 +48,7 @@ pub struct AppConfig {
     pub enabled: bool,
     pub auto_update: bool,
     pub modules: ModulesConfig,
+    pub devices: Vec<DeviceEntry>,
 }
 
 impl Default for AppConfig {
@@ -49,6 +59,7 @@ impl Default for AppConfig {
             enabled: true,
             auto_update: true,
             modules: ModulesConfig::default(),
+            devices: Vec::new(),
         }
     }
 }

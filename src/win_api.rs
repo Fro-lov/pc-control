@@ -77,18 +77,20 @@ fn to_wide(s: &str) -> Vec<u16> {
     OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
 }
 
-pub fn get_local_ips() -> Vec<String> {
-    let mut ips = Vec::new();
+pub fn get_primary_and_extra_ips() -> (String, Vec<String>) {
+    let mut primary = String::new();
     if let Ok(sock) = UdpSocket::bind("0.0.0.0:0") {
         if sock.connect("8.8.8.8:80").is_ok() {
             if let Ok(addr) = sock.local_addr() {
                 let s = addr.ip().to_string();
                 if !s.starts_with("127.") {
-                    ips.push(s);
+                    primary = s;
                 }
             }
         }
     }
+
+    let mut all = Vec::new();
     if let Ok(out) = Command::new("powershell")
         .args([
             "-NoProfile",
@@ -103,16 +105,24 @@ pub fn get_local_ips() -> Vec<String> {
             let text = String::from_utf8_lossy(&out.stdout);
             for line in text.lines() {
                 let ip = line.trim().to_string();
-                if !ip.is_empty() && !ips.contains(&ip) {
-                    ips.push(ip);
+                if !ip.is_empty() && !all.contains(&ip) {
+                    all.push(ip);
                 }
             }
         }
     }
-    if ips.is_empty() {
-        ips.push("127.0.0.1".to_string());
+
+    if primary.is_empty() {
+        primary = all
+            .iter()
+            .find(|ip| ip.starts_with("192.168.") || ip.starts_with("10."))
+            .cloned()
+            .or_else(|| all.first().cloned())
+            .unwrap_or_else(|| "127.0.0.1".to_string());
     }
-    ips
+
+    let extra: Vec<String> = all.into_iter().filter(|ip| ip != &primary).collect();
+    (primary, extra)
 }
 
 pub fn query_nvidia_gpu() -> Option<GpuInfo> {
