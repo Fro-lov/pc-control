@@ -1,6 +1,6 @@
 use crate::config::{constant_time_eq, generate_token, save_config, DeviceEntry, ModulesConfig, SharedState};
 use crate::tray::show_balloon;
-use crate::ui::{render_qr_page, DASHBOARD_HTML, LOGIN_HTML};
+use crate::ui::{render_qr_page, DASHBOARD_HTML, FAQ_HTML, LOGIN_HTML};
 use crate::updater::{check_for_updates, download_and_install, parse_semver, UpdateState, CURRENT_VERSION};
 use crate::win_api::{
     capture_screen, collect_start_apps, default_app_icon_png, enum_visible_windows,
@@ -421,6 +421,11 @@ fn handle_request(
             }
         }
         send_json(req, 200, &serde_json::json!({"ok": true, "name": final_name}), vec![]);
+        return;
+    }
+
+    if path == "/faq" && method == Method::Get {
+        send_html(req, 200, FAQ_HTML.to_string(), vec![]);
         return;
     }
 

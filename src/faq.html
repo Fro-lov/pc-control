@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=5">
+<meta name="theme-color" content="#0b0f14">
+<link rel="icon" href="/icon.png">
+<title>PC Control — Помощь и FAQ</title>
+<style>
+  :root {
+    --bg: #0b0f14;
+    --card: #12171e;
+    --inset: #0e1319;
+    --border: #232a34;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --accent: #2f81f7;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 16px 14px 40px;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    max-width: 640px; margin-inline: auto;
+  }
+  .top {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    margin-bottom: 16px;
+  }
+  h1 { margin: 0; font-size: 20px; }
+  .back {
+    padding: 8px 14px; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--card); color: var(--text); text-decoration: none;
+    font-size: 13px; font-weight: 600;
+  }
+  details {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 14px; margin-bottom: 10px; overflow: hidden;
+  }
+  summary {
+    padding: 14px 16px; cursor: pointer; font-size: 14.5px; font-weight: 600;
+    list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: "▾"; color: var(--muted); font-size: 14px; flex: 0 0 auto; }
+  details[open] summary::after { content: "▴"; }
+  .ans {
+    padding: 0 16px 15px; font-size: 13.5px; color: #b8c7d9; line-height: 1.6;
+  }
+  .ans b { color: var(--text); }
+  .ans code {
+    background: var(--inset); border: 1px solid var(--border);
+    padding: 1px 6px; border-radius: 5px; font-size: 12px; color: #79c0ff;
+  }
+  .ans ul { margin: 6px 0 0 18px; padding: 0; }
+  .ans li { margin-bottom: 5px; }
+</style>
+</head>
+<body>
+  <div class="top">
+    <h1>Частые вопросы (FAQ)</h1>
+    <a class="back" href="/">← В пульт</a>
+  </div>
+
+  <details open>
+    <summary>1. Как вынести пульт на рабочий стол телефона (и почему нельзя нажать «Установить»)?</summary>
+    <div class="ans">
+      Локальный пульт работает по домашнему адресу <code>http://192.168...</code> без HTTPS, поэтому Chrome на Android блокирует пункт «Установить» (это ограничение безопасности браузера).<br><br>
+      <b>Как сделать правильно (занимает 5 секунд):</b>
+      <ul>
+        <li><b>Android (Chrome / камера):</b> нажмите меню <b>⋮</b> в правом верхнем углу → <b>«Добавить на гл. экран»</b> → выберите второй пункт <b>«Создать ярлык»</b>.</li>
+        <li><b>iPhone (Safari):</b> нажмите кнопку <b>«Поделиться»</b> внизу → <b>«На экран «Домой»»</b> → <b>«Добавить»</b>.</li>
+      </ul>
+    </div>
+  </details>
+
+  <details>
+    <summary>2. Отсканировал QR, вышел из камеры и потерял сайт. Что делать?</summary>
+    <div class="ans">
+      Когда вы открываете ссылку камерой, Android запускает временное окно, которое закрывается после выхода.
+      <ul>
+        <li>На ПК нажмите правой кнопкой по иконке <b>PC Control</b> в трее (возле часов) → <b>«Подключить телефон (QR-код)...»</b>.</li>
+        <li>Либо в списке устройств в пульте на ПК нажмите кнопку <b>QR</b> напротив вашего телефона.</li>
+        <li>Отсканируйте код ещё раз и сразу создайте ярлык через <b>⋮ → Добавить на гл. экран → Создать ярлык</b>.</li>
+      </ul>
+    </div>
+  </details>
+
+  <details>
+    <summary>3. Телефон не открывает страницу («Не удаётся получить доступ к сайту»)</summary>
+    <div class="ans">
+      Проверьте 4 самые частые причины:
+      <ul>
+        <li><b>Разные сети:</b> телефон должен быть подключён к тому же домашнему <b>Wi-Fi</b>, что и компьютер (не мобильный интернет 4G/5G).</li>
+        <li><b>VPN на телефоне или ПК:</b> если включён VPN, телефон может не видеть домашнюю сеть — отключите VPN для проверки.</li>
+        <li><b>Брандмауэр Windows:</b> при первом запуске на ПК Windows спрашивает разрешение для сети. Нужно выбрать <b>«Частные сети»</b> и нажать «Разрешить».</li>
+        <li><b>Программа не запущена на ПК:</b> проверьте, есть ли значок <b>PC Control</b> в трее возле часов.</li>
+      </ul>
+    </div>
+  </details>
+
+  <details>
+    <summary>4. Пульт работал, а после перезагрузки роутера перестал открываться</summary>
+    <div class="ans">
+      Скорее всего, роутер выдал компьютеру новый локальный IP-адрес. При следующем запуске на ПК программа сама заметит смену IP и откроет страницу с новым QR-кодом и подсказкой.<br><br>
+      Чтобы адрес больше никогда не менялся, закрепите IP за компьютером в настройках роутера (раздел <b>LAN / DHCP → Резервация IP</b>). Готовые IP и MAC вашего ПК всегда указаны на странице <code>/qr</code> в блоке «Как закрепить постоянный IP».
+    </div>
+  </details>
+
+  <details>
+    <summary>5. Сайт просит токен вручную или не пускает по QR</summary>
+    <div class="ans">
+      <ul>
+        <li>Убедитесь, что в браузере на телефоне не включён режим <b>Инкогнито</b> и не заблокированы <b>Cookie</b> (авторизация хранится в защищённой cookie).</li>
+        <li>Если ранее вы нажали «Отвязать» или удалили устройство на ПК — старый доступ аннулирован. Откройте <b>«+ Добавить устройство»</b> на ПК и отсканируйте новый QR-код.</li>
+        <li>Если 8 раз подряд ввести неверный токен, сработает защита от перебора и заблокирует вход с этого IP на 2 минуты.</li>
+      </ul>
+    </div>
+  </details>
+
+  <details>
+    <summary>6. Почему не делается скриншот экрана?</summary>
+    <div class="ans">
+      Windows блокирует захват рабочего стола из соображений безопасности, если экран заблокирован (<code>Win + L</code>), открыто окно UAC или монитор полностью выключен в режим сна. Когда рабочий стол разблокирован — скриншот работает штатно.
+    </div>
+  </details>
+
+  <details>
+    <summary>7. Безопасно ли это? Смогут ли соседи по Wi-Fi управлять ПК?</summary>
+    <div class="ans">
+      <ul>
+        <li>Из интернета доступа к пульту нет (домашний роутер блокирует входящие соединения).</li>
+        <li>Внутри Wi-Fi без вашего токена/QR-кода все команды отклоняются, а перебор токена блокируется.</li>
+        <li>В любой момент можно поставить сервер на паузу (правый клик в трее → <b>«Веб-пульт включён»</b>) или удалить любое устройство из списка на ПК.</li>
+        <li>В публичном Wi-Fi (кафе, отели) рекомендуется отключать веб-пульт в трее.</li>
+      </ul>
+    </div>
+  </details>
+
+  <details>
+    <summary>8. Как включить автозапуск с Windows и как работают обновления?</summary>
+    <div class="ans">
+      <ul>
+        <li><b>Автозапуск:</b> включите тумблер <b>«Автозапуск вместе с Windows»</b> в разделе «Настройки» на сайте или через меню трея (работает без прав администратора в тихом режиме <code>--silent</code>).</li>
+        <li><b>Обновления:</b> при запуске программа один раз проверяет новую версию на GitHub. Если включено <b>«Автообновление»</b>, она обновится сама; иначе появится кнопка сверху или можно нажать на бейдж версии в шапке.</li>
+      </ul>
+    </div>
+  </details>
+</body>
+</html>

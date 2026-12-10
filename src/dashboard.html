@@ -240,6 +240,41 @@
   .lb-stage.zoom100 { align-items: flex-start; justify-content: flex-start; }
   .lb-stage img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 4px; }
   .lb-stage.zoom100 img { max-width: none; max-height: none; }
+
+  /* Fullscreen QR Onboarding Overlay */
+  .qr-overlay {
+    display: none; position: fixed; inset: 0; z-index: 9998;
+    background: rgba(9, 12, 17, 0.93); backdrop-filter: blur(5px);
+    padding: 20px; align-items: center; justify-content: center;
+  }
+  .qr-overlay.open { display: flex; }
+  .qr-arrow {
+    position: fixed; top: 14px; right: 18px;
+    color: #58a6ff; display: flex; flex-direction: column; align-items: flex-end; gap: 4px;
+    animation: bounceArrow 1.3s ease-in-out infinite;
+    pointer-events: none;
+  }
+  .qr-arrow span {
+    font-size: 12px; font-weight: 700; background: #131f2e;
+    border: 1px solid #2f81f7; color: #cfe2ff; padding: 4px 9px; border-radius: 8px;
+  }
+  @keyframes bounceArrow {
+    0%, 100% { transform: translate(0, 0); }
+    50% { transform: translate(3px, -5px); }
+  }
+  .qr-modal {
+    width: 100%; max-width: 390px; background: var(--card);
+    border: 1px solid #2b456b; border-radius: 18px; padding: 20px;
+    box-shadow: 0 20px 50px rgba(0,0,0,.6);
+  }
+  .qr-modal h2 { margin: 0 0 10px; font-size: 18px; }
+  .qr-modal p { margin: 0 0 14px; font-size: 13.5px; color: #b8c7d9; line-height: 1.55; }
+  .qr-steps {
+    background: var(--inset); border: 1px solid var(--border);
+    border-radius: 12px; padding: 12px; margin-bottom: 14px;
+    font-size: 13px; line-height: 1.6; color: #b8c7d9;
+  }
+  .qr-steps b { color: var(--text); }
 </style>
 </head>
 <body>
@@ -251,7 +286,10 @@
           <span class="dot" id="connDot"></span>
           <h1>PC Control</h1>
         </div>
-        <button type="button" class="ver-pill" id="verBadge" onclick="checkUpdatesNow()" style="cursor:pointer;min-height:auto" title="Проверить обновления">v--</button>
+        <div style="display:flex;align-items:center;gap:6px">
+          <button type="button" class="ver-pill" id="verBadge" onclick="checkUpdatesNow()" style="cursor:pointer;min-height:auto" title="Проверить обновления">v--</button>
+          <a href="/faq" class="ver-pill" style="text-decoration:none">FAQ</a>
+        </div>
       </div>
     </div>
     <div class="uptime-box">
@@ -272,17 +310,30 @@
 
   <div class="msg" id="msg"></div>
 
-  <div class="card" id="saveShortcutCard" style="display:none;border-color:#264268;background:#131f2e">
-    <div style="font-size:14px;font-weight:700;margin-bottom:6px">Сохраните пульт на телефон, чтобы не потерять</div>
-    <div style="font-size:12.5px;color:#b8c7d9;line-height:1.5;margin-bottom:10px">
-      Если вы открыли пульт через камеру, вкладка закроется после выхода.<br>
-      1. Нажмите <b>«Открыть в Chrome»</b> (или <b>«Скопировать адрес»</b>).<br>
-      2. В Chrome нажмите меню <b>⋮</b> → <b>«Добавить на гл. экран»</b> → <b>«Установить»</b>.
+  <!-- Fullscreen QR Onboarding Overlay -->
+  <div class="qr-overlay" id="saveShortcutCard">
+    <div class="qr-arrow">
+      <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="7" y1="17" x2="17" y2="7"></line>
+        <polyline points="8 7 17 7 17 16"></polyline>
+      </svg>
+      <span>Меню ⋮ здесь</span>
     </div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <button class="btn-primary btn-xs" id="openChromeBtn" style="flex:1;min-height:36px;display:none" onclick="openInChrome()">Открыть в Chrome</button>
-      <button class="btn-xs" style="flex:1;min-height:36px" onclick="copySiteUrl(this)">Скопировать адрес</button>
-      <button class="btn-xs" style="min-height:36px" onclick="skipShortcutHint()">Пропустить</button>
+    <div class="qr-modal">
+      <h2>Сохраните пульт на экран</h2>
+      <p>Вы открыли пульт по QR-коду. Если закрыть окно камеры, ссылка может потеряться.</p>
+      <div class="qr-steps">
+        1. Нажмите <b>⋮</b> в правом верхнем углу.<br>
+        2. Выберите <b>«Добавить на гл. экран»</b>.<br>
+        3. Нажмите <b>«Создать ярлык»</b>.
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <button class="btn-primary" onclick="skipShortcutHint()">Пропустить (перейти к пульту)</button>
+        <div style="display:flex;gap:8px">
+          <button style="flex:1" onclick="copySiteUrl(this)">Скопировать адрес</button>
+          <a href="/faq" style="flex:1;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--border);border-radius:11px;background:var(--btn);color:var(--text);text-decoration:none;font-size:13.5px;font-weight:600;min-height:44px">Помощь (FAQ)</a>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -507,7 +558,7 @@
       </div>
       <div class="guide">
         <b>Как вынести на экран телефона (Chrome):</b><br>
-        Меню <b>⋮</b> → <b>«Добавить на гл. экран»</b> → <b>«Установить»</b>. Пульт появится как отдельное приложение без адресной строки.
+        Меню <b>⋮</b> → <b>«Добавить на гл. экран»</b> → <b>«Создать ярлык»</b>. На рабочем столе телефона появится иконка пульта.
       </div>
     </div>
   </details>
@@ -809,27 +860,14 @@ async function copyLocalClip() {
 
 function initShortcutHint(isLocal) {
   const card = document.getElementById('saveShortcutCard');
-  if (isLocal) { card.style.display = 'none'; return; }
+  if (isLocal) { card.classList.remove('open'); return; }
   const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
-  if (isStandalone) { card.style.display = 'none'; return; }
+  if (isStandalone) { card.classList.remove('open'); return; }
   const params = new URLSearchParams(location.search);
-  const fromQr = params.get('from') === 'qr';
-  if (fromQr) {
+  if (params.get('from') === 'qr') {
     history.replaceState(null, '', '/');
-    localStorage.removeItem('pc_ctrl_skip_hint');
+    card.classList.add('open');
   }
-  if (localStorage.getItem('pc_ctrl_skip_hint') === '1' && !fromQr) {
-    card.style.display = 'none';
-    return;
-  }
-  const isAndroid = /Android/i.test(navigator.userAgent);
-  document.getElementById('openChromeBtn').style.display = isAndroid ? 'inline-flex' : 'none';
-  card.style.display = 'block';
-}
-
-function openInChrome() {
-  const hostPort = location.host;
-  location.href = `intent://${hostPort}/#Intent;scheme=http;package=com.android.chrome;end`;
 }
 
 async function copySiteUrl(btn) {
@@ -844,8 +882,7 @@ async function copySiteUrl(btn) {
 }
 
 function skipShortcutHint() {
-  localStorage.setItem('pc_ctrl_skip_hint', '1');
-  document.getElementById('saveShortcutCard').style.display = 'none';
+  document.getElementById('saveShortcutCard').classList.remove('open');
 }
 
 async function checkUpdatesNow() {

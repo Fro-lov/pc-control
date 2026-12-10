@@ -271,6 +271,7 @@ pub fn render_qr_page(
   <div class="actions">
     <a class="btn-link btn-primary" href="/auth?token={token_html}">Открыть пульт на этом ПК</a>
     <button type="button" onclick="navigator.clipboard.writeText('{main_url_esc}').then(() => this.textContent='Скопировано!')">Копировать ссылку входа</button>
+    <a class="btn-link" href="/faq">Частые вопросы (FAQ)</a>
     <a class="btn-link" href="/">← Назад в пульт</a>
     <form method="POST" action="/qr/rotate">
       <button type="submit">Сбросить общий токен</button>
@@ -330,6 +331,9 @@ pub const LOGIN_HTML: &str = r###"<!doctype html>
     <input type="password" id="tok" placeholder="Токен доступа..." autocomplete="current-password">
     <button onclick="doLogin()">Войти</button>
     <div class="err" id="err"></div>
+    <div style="margin-top:14px;text-align:center">
+      <a href="/faq" style="color:#58a6ff;font-size:13px;text-decoration:none">Не получается войти? Частые вопросы (FAQ)</a>
+    </div>
   </div>
 <script>
 async function doLogin() {
@@ -360,6 +364,7 @@ document.getElementById('tok').addEventListener('keydown', e => { if (e.key === 
 </html>"###;
 
 pub const DASHBOARD_HTML: &str = include_str!("dashboard.html");
+pub const FAQ_HTML: &str = include_str!("faq.html");
 
 fn escape_html(s: &str) -> String {
     s.replace('&', "&amp;")
