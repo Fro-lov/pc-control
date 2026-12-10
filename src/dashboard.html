@@ -616,12 +616,20 @@ async function apiFetch(url, opts = {}) {
   return r;
 }
 
-function setOnlineState(online) {
+let _wasOffline = false;
+function setOnlineState(online, customMsg) {
   document.getElementById('connDot').classList.toggle('offline', !online);
   document.querySelectorAll('button').forEach(b => {
-    if (b.id !== 'refreshBtn') b.disabled = !online;
+    const keep = b.id === 'refreshBtn' || b.id === 'dlBtn' || b.closest('#lightbox') || b.closest('#saveShortcutCard');
+    if (!keep) b.disabled = !online;
   });
-  if (!online) showMsg('Нет связи с ПК (компьютер выключен или пропал Wi-Fi)');
+  if (!online) {
+    _wasOffline = true;
+    showMsg(customMsg || 'Нет связи с ПК (компьютер выключен или пропал Wi-Fi)');
+  } else if (_wasOffline) {
+    _wasOffline = false;
+    document.getElementById('msg').style.display = 'none';
+  }
 }
 
 function applyModulesUI(m, autoUpd, autostart, openStart) {
@@ -764,9 +772,12 @@ function renderRunning(running) {
           <div class="app-name">${esc(a.name)}${badge}</div>
           <div class="app-sub">${esc(sub)}</div>
         </div>
-        <button class="btn-xs btn-danger" onclick="closeApp('${esc(a.proc)}')">✕</button>
+        <button class="btn-xs btn-danger close-app-btn" data-proc="${esc(a.proc)}">✕</button>
       </div>`;
   }).join('');
+  box.querySelectorAll('.close-app-btn').forEach(btn => {
+    btn.addEventListener('click', () => closeApp(btn.dataset.proc));
+  });
 }
 
 async function closeApp(proc) {
@@ -908,6 +919,7 @@ async function checkUpdatesNow() {
 async function refreshStats() {
   try {
     const r = await apiFetch('/api/stats');
+    if (r.status === 503) { setOnlineState(false, 'Веб-пульт поставлен на паузу в трее на ПК'); return; }
     if (!r.ok) { setOnlineState(false); return; }
     setOnlineState(true);
     const d = await r.json();

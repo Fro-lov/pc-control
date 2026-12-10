@@ -259,24 +259,32 @@ pub fn render_qr_page(
   {ip_changed_banner}
   <div class="note">
     1. Отсканируйте QR-код камерой телефона (в домашнем Wi-Fi) и откройте ссылку в <b>Google Chrome</b>.<br>
-    2. Вход выполнится автоматически — токен сохранится в защищённую <b>HttpOnly cookie</b>.<br>
-    3. Страница <code>/qr</code> доступна только локально с этого ПК (<code>127.0.0.1</code>).<br>
-    4. Если Windows спросила разрешение на доступ к сети — выберите <b>Частные сети</b> и нажмите Разрешить.<br>
-    5. Токен для ручного ввода: <code>{token_html}</code>
+    2. Если Windows спросила разрешение на доступ к сети — выберите <b>Частные сети</b> и нажмите Разрешить.
   </div>
   {device_block}
   {main_card}
   {router_help_block}
   {extra_block}
+  <details class="extra-nets">
+    <summary>Дополнительно (ручной токен и сброс)</summary>
+    <div style="margin-top:12px;font-size:13px;color:#8b949e;line-height:1.6">
+      Токен для ручного ввода: <code>{token_html}</code>
+      <form method="POST" action="/qr/rotate" style="margin-top:10px">
+        <button type="submit">Сбросить общий токен</button>
+      </form>
+    </div>
+  </details>
   <div class="actions">
     <a class="btn-link btn-primary" href="/auth?token={token_html}">Открыть пульт на этом ПК</a>
-    <button type="button" onclick="navigator.clipboard.writeText('{main_url_esc}').then(() => this.textContent='Скопировано!')">Копировать ссылку входа</button>
+    <button type="button" id="copyQrUrlBtn" data-url="{main_url_esc}">Копировать ссылку входа</button>
     <a class="btn-link" href="/faq">Частые вопросы (FAQ)</a>
     <a class="btn-link" href="/">← Назад в пульт</a>
-    <form method="POST" action="/qr/rotate">
-      <button type="submit">Сбросить общий токен</button>
-    </form>
   </div>
+  <script>
+    document.getElementById('copyQrUrlBtn').addEventListener('click', function() {{
+      navigator.clipboard.writeText(this.dataset.url).then(() => {{ this.textContent = 'Скопировано!'; }});
+    }});
+  </script>
 </div>
 </body>
 </html>"#,

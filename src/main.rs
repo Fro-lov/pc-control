@@ -14,14 +14,16 @@ use std::net::{SocketAddr, TcpStream};
 use std::time::Duration;
 use tray::run_tray_loop;
 use updater::{parse_semver, spawn_startup_update_check, CURRENT_VERSION};
-use win_api::{get_router_net_info, open_url_in_browser};
+use win_api::{enable_dpi_awareness, get_router_net_info, open_url_in_browser};
 use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
 use windows_sys::Win32::System::Threading::CreateMutexW;
 
 fn notify_existing_instance(base_port: u16) -> bool {
-    let start_port = base_port.min(8765);
-    let end_port = base_port.saturating_add(20).max(8790);
-    for p in start_port..=end_port {
+    let mut ports: Vec<u16> = (base_port..=base_port.saturating_add(20)).collect();
+    if base_port != 8765 {
+        ports.extend(8765..=8775);
+    }
+    for p in ports {
         let addr: SocketAddr = format!("127.0.0.1:{}", p).parse().unwrap();
         let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(250)) else {
             continue;
@@ -45,7 +47,12 @@ fn notify_existing_instance(base_port: u16) -> bool {
                             let r2 = "POST /api/instance?action=takeover HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
                             let _ = s2.write_all(r2.as_bytes());
                         }
-                        std::thread::sleep(Duration::from_millis(700));
+                        for _ in 0..25 {
+                            if std::net::TcpListener::bind(("0.0.0.0", p)).is_ok() {
+                                break;
+                            }
+                            std::thread::sleep(Duration::from_millis(100));
+                        }
                         return false; // Take over
                     }
                     return true; // Running instance notified user
@@ -57,6 +64,7 @@ fn notify_existing_instance(base_port: u16) -> bool {
 }
 
 fn main() {
+    enable_dpi_awareness();
     let cfg = load_config();
     let base_port = cfg.port;
 

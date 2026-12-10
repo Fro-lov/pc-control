@@ -8,7 +8,8 @@ use std::os::windows::ffi::OsStrExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM};
+use std::sync::OnceLock;
+use windows_sys::Win32::Foundation::{GlobalFree, BOOL, HWND, LPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     BitBlt, CreateBitmap, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject,
     GetDC, GetDIBits, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
@@ -182,15 +183,38 @@ pub fn get_router_net_info() -> RouterNetInfo {
     }
 }
 
+pub fn enable_dpi_awareness() {
+    #[link(name = "user32")]
+    extern "system" {
+        fn SetProcessDPIAware() -> i32;
+    }
+    unsafe {
+        SetProcessDPIAware();
+    }
+}
+
 pub fn query_nvidia_gpu() -> Option<GpuInfo> {
-    let out = Command::new("nvidia-smi")
+    static HAS_NVIDIA_SMI: OnceLock<bool> = OnceLock::new();
+    if HAS_NVIDIA_SMI.get() == Some(&false) {
+        return None;
+    }
+    let res = Command::new("nvidia-smi")
         .args([
             "--query-gpu=name,temperature.gpu,utilization.gpu,memory.used,memory.total",
             "--format=csv,noheader,nounits",
         ])
         .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .ok()?;
+        .output();
+    let out = match res {
+        Ok(o) => {
+            let _ = HAS_NVIDIA_SMI.set(true);
+            o
+        }
+        Err(_) => {
+            let _ = HAS_NVIDIA_SMI.set(false);
+            return None;
+        }
+    };
     if !out.status.success() {
         return None;
     }
@@ -322,18 +346,24 @@ pub fn set_clipboard_text(text: &str) -> bool {
         }
         let p = GlobalLock(h) as *mut u16;
         if p.is_null() {
+            GlobalFree(h);
             return false;
         }
         std::ptr::copy_nonoverlapping(wide.as_ptr(), p, wide.len());
         GlobalUnlock(h);
 
         if OpenClipboard(std::ptr::null_mut()) == 0 {
+            GlobalFree(h);
             return false;
         }
         EmptyClipboard();
-        let ok = !SetClipboardData(CF_UNICODETEXT, h).is_null();
+        let res = SetClipboardData(CF_UNICODETEXT, h);
         CloseClipboard();
-        ok
+        if res.is_null() {
+            GlobalFree(h);
+            return false;
+        }
+        true
     }
 }
 
@@ -381,7 +411,13 @@ pub fn enum_visible_windows() -> (Vec<WindowItem>, HashSet<u32>) {
 }
 
 pub fn extract_icon_png(path: &str) -> Option<Vec<u8>> {
+    if path.starts_with("\\\\") || path.starts_with("//") {
+        return None;
+    }
     let p = Path::new(path);
+    if !p.is_absolute() {
+        return None;
+    }
     let ext = p.extension()?.to_string_lossy().to_lowercase();
     if !matches!(ext.as_str(), "lnk" | "url" | "exe") || !p.is_file() {
         return None;
@@ -463,17 +499,24 @@ pub fn start_menu_roots() -> Vec<PathBuf> {
 }
 
 fn expand_win_env(raw: &str) -> String {
-    let mut out = raw.to_string();
-    for var in ["APPDATA", "ALLUSERSPROFILE", "ProgramData", "LOCALAPPDATA", "USERPROFILE"] {
-        if let Ok(val) = std::env::var(var) {
-            let pat = format!("%{}%", var);
-            // Case-insensitive replace
-            let low_out = out.to_lowercase();
-            let low_pat = pat.to_lowercase();
-            if let Some(pos) = low_out.find(&low_pat) {
-                out.replace_range(pos..pos + pat.len(), &val);
+    let mut out = String::with_capacity(raw.len());
+    let chars: Vec<char> = raw.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '%' {
+            if let Some(end_rel) = chars[i + 1..].iter().position(|&c| c == '%') {
+                let var_name: String = chars[i + 1..i + 1 + end_rel].iter().collect();
+                if !var_name.is_empty() {
+                    if let Ok(val) = std::env::var(&var_name) {
+                        out.push_str(&val);
+                        i += end_rel + 2;
+                        continue;
+                    }
+                }
             }
         }
+        out.push(chars[i]);
+        i += 1;
     }
     out
 }
@@ -610,7 +653,7 @@ pub fn launch_shortcut(path: &str) -> Result<String, String> {
     let canon_low = canon.to_string_lossy().to_lowercase();
     let allowed = start_menu_roots().into_iter().any(|r| {
         std::fs::canonicalize(r)
-            .map(|cr| canon_low.starts_with(&cr.to_string_lossy().to_lowercase()))
+            .map(|cr| canon.starts_with(&cr))
             .unwrap_or(false)
     });
     if !allowed || !(canon_low.ends_with(".lnk") || canon_low.ends_with(".url")) {

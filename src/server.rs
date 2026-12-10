@@ -81,8 +81,6 @@ struct RuntimeMetrics {
     sys: System,
     nets: Networks,
     last_net_ts: Instant,
-    apps_cache: Option<(Instant, StartAppsPayload)>,
-    icon_png: Vec<u8>,
 }
 
 impl RuntimeMetrics {
@@ -95,8 +93,6 @@ impl RuntimeMetrics {
             sys,
             nets,
             last_net_ts: Instant::now(),
-            apps_cache: None,
-            icon_png: default_app_icon_png(),
         }
     }
 }
@@ -275,22 +271,84 @@ fn is_loopback(ip: IpAddr) -> bool {
     ip.is_loopback()
 }
 
+fn is_allowed_host(req: &Request) -> bool {
+    let Some(host) = req
+        .headers()
+        .iter()
+        .find(|h| h.field.equiv("Host"))
+        .map(|h| h.value.as_str().trim())
+    else {
+        return true;
+    };
+    let host_no_port = if host.starts_with('[') {
+        host.split(']').next().unwrap_or(host).trim_start_matches('[')
+    } else {
+        host.split(':').next().unwrap_or(host)
+    };
+    if host_no_port.eq_ignore_ascii_case("localhost") || host_no_port.eq_ignore_ascii_case("127.0.0.1") || host_no_port == "::1" {
+        return true;
+    }
+    host_no_port.parse::<IpAddr>().is_ok()
+}
+
+fn is_valid_local_origin(req: &Request) -> bool {
+    let origin = req
+        .headers()
+        .iter()
+        .find(|h| h.field.equiv("Origin"))
+        .map(|h| h.value.as_str().trim());
+    let referer = req
+        .headers()
+        .iter()
+        .find(|h| h.field.equiv("Referer"))
+        .map(|h| h.value.as_str().trim());
+
+    let check_url = |u: &str| -> bool {
+        let rest = u.strip_prefix("http://").unwrap_or("");
+        let host = rest.split('/').next().unwrap_or("");
+        let h = host.split(':').next().unwrap_or("");
+        h.eq_ignore_ascii_case("127.0.0.1") || h.eq_ignore_ascii_case("localhost")
+    };
+
+    if let Some(o) = origin {
+        return check_url(o);
+    }
+    if let Some(r) = referer {
+        return check_url(r);
+    }
+    true
+}
+
+fn is_json_content_type(req: &Request) -> bool {
+    req.headers()
+        .iter()
+        .find(|h| h.field.equiv("Content-Type"))
+        .map(|h| h.value.as_str().to_lowercase().contains("application/json"))
+        .unwrap_or(false)
+}
+
 fn handle_request(
     mut req: Request,
     state: Arc<SharedState>,
     metrics: Arc<Mutex<RuntimeMetrics>>,
+    apps_cache: Arc<Mutex<Option<(Instant, StartAppsPayload)>>>,
+    icon_png: Arc<Vec<u8>>,
 ) {
     let remote_ip = req
         .remote_addr()
         .map(|a| a.ip())
         .unwrap_or_else(|| "0.0.0.0".parse().unwrap());
+    if !is_allowed_host(&req) {
+        send_json(req, 403, &serde_json::json!({"error": "Invalid Host"}), vec![]);
+        return;
+    }
     let full_url = req.url().to_string();
     let (path, query) = parse_query(&full_url);
     let method = req.method().clone();
 
     // Single-instance check & takeover (127.0.0.1 only)
     if path == "/api/instance" {
-        if !is_loopback(remote_ip) {
+        if !is_loopback(remote_ip) || !is_valid_local_origin(&req) {
             send_json(req, 403, &serde_json::json!({"error": "Forbidden"}), vec![]);
             return;
         }
@@ -367,7 +425,7 @@ fn handle_request(
     }
 
     if path == "/qr/rotate" && method == Method::Post {
-        if !is_loopback(remote_ip) {
+        if !is_loopback(remote_ip) || !is_valid_local_origin(&req) {
             send_html(req, 403, "Forbidden".into(), vec![]);
             return;
         }
@@ -400,7 +458,7 @@ fn handle_request(
     }
 
     if path == "/api/devices/rename" && method == Method::Post {
-        if !is_loopback(remote_ip) {
+        if !is_loopback(remote_ip) || !is_valid_local_origin(&req) || !is_json_content_type(&req) {
             send_json(req, 403, &serde_json::json!({"error": "Forbidden"}), vec![]);
             return;
         }
@@ -445,8 +503,7 @@ fn handle_request(
     }
 
     if path == "/icon.png" && method == Method::Get {
-        let png = metrics.lock().unwrap().icon_png.clone();
-        send_bytes(req, 200, "image/png", png, "public, max-age=86400");
+        send_bytes(req, 200, "image/png", (*icon_png).clone(), "public, max-age=86400");
         return;
     }
 
@@ -700,7 +757,7 @@ fn handle_request(
             send_json(req, 200, &payload, vec![]);
         }
         (Method::Post, "/api/devices/add") => {
-            if !is_loopback(remote_ip) {
+            if !is_loopback(remote_ip) || !is_valid_local_origin(&req) || !is_json_content_type(&req) {
                 send_json(req, 403, &serde_json::json!({"error": "Только с ПК"}), vec![]);
                 return;
             }
@@ -728,7 +785,7 @@ fn handle_request(
             send_json(req, 200, &serde_json::json!({"ok": true, "id": id}), vec![]);
         }
         (Method::Post, "/api/devices/remove") => {
-            if !is_loopback(remote_ip) {
+            if !is_loopback(remote_ip) || !is_valid_local_origin(&req) || !is_json_content_type(&req) {
                 send_json(req, 403, &serde_json::json!({"error": "Только с ПК"}), vec![]);
                 return;
             }
@@ -848,25 +905,22 @@ fn handle_request(
                 return;
             }
             let refresh = query.get("refresh").map(|s| s == "1").unwrap_or(false);
-            let mut m = metrics.lock().unwrap();
-            let payload = if !refresh {
-                if let Some((ts, ref cached)) = m.apps_cache {
-                    if ts.elapsed() < Duration::from_secs(300) {
-                        cached.clone()
-                    } else {
-                        let fresh = collect_start_apps();
-                        m.apps_cache = Some((Instant::now(), fresh.clone()));
-                        fresh
-                    }
-                } else {
+            let cached_opt = if !refresh {
+                let guard = apps_cache.lock().unwrap();
+                guard
+                    .as_ref()
+                    .filter(|(ts, _)| ts.elapsed() < Duration::from_secs(300))
+                    .map(|(_, data)| data.clone())
+            } else {
+                None
+            };
+            let payload = match cached_opt {
+                Some(data) => data,
+                None => {
                     let fresh = collect_start_apps();
-                    m.apps_cache = Some((Instant::now(), fresh.clone()));
+                    *apps_cache.lock().unwrap() = Some((Instant::now(), fresh.clone()));
                     fresh
                 }
-            } else {
-                let fresh = collect_start_apps();
-                m.apps_cache = Some((Instant::now(), fresh.clone()));
-                fresh
             };
             send_json(req, 200, &payload, vec![]);
         }
@@ -1032,6 +1086,8 @@ fn handle_request(
 pub fn spawn_http_server(state: Arc<SharedState>) -> u16 {
     let base_port = state.cfg.lock().unwrap().port;
     let metrics = Arc::new(Mutex::new(RuntimeMetrics::new()));
+    let apps_cache: Arc<Mutex<Option<(Instant, StartAppsPayload)>>> = Arc::new(Mutex::new(None));
+    let icon_png = Arc::new(default_app_icon_png());
 
     let mut bound_server = None;
     let mut active_port = base_port;
@@ -1050,7 +1106,9 @@ pub fn spawn_http_server(state: Arc<SharedState>) -> u16 {
             for req in server.incoming_requests() {
                 let st = Arc::clone(&state);
                 let mt = Arc::clone(&metrics);
-                thread::spawn(move || handle_request(req, st, mt));
+                let ac = Arc::clone(&apps_cache);
+                let ic = Arc::clone(&icon_png);
+                thread::spawn(move || handle_request(req, st, mt, ac, ic));
             }
         });
     }

@@ -75,7 +75,8 @@ pub fn check_for_updates(state: &Arc<SharedState>) {
 
     if !res.status.success() {
         let mut up = state.update.lock().unwrap();
-        up.status = "up_to_date".to_string();
+        up.status = "error".to_string();
+        up.error = Some("Не удалось связаться с GitHub".into());
         return;
     }
 
