@@ -172,11 +172,12 @@ pub fn download_and_install(state: Arc<SharedState>) -> Result<(), String> {
         up.status = "installing".to_string();
     }
 
+    let pid = std::process::id();
     let bat_content = format!(
-        "@echo off\r\ntimeout /t 2 /nobreak >nul\r\nmove /y \"{}\" \"{}\" >nul\r\nstart \"\" \"{}\" --silent\r\ndel \"%~f0\"\r\n",
-        temp_exe.to_string_lossy(),
-        current_exe.to_string_lossy(),
-        current_exe.to_string_lossy(),
+        "@echo off\r\n:wait\r\ntasklist /FI \"PID eq {pid}\" 2>nul | find \"{pid}\" >nul\r\nif not errorlevel 1 (\r\n  timeout /t 1 /nobreak >nul\r\n  goto wait\r\n)\r\nmove /y \"{src}\" \"{dst}\" >nul\r\nstart \"\" \"{dst}\" --silent\r\ndel \"%~f0\"\r\n",
+        pid = pid,
+        src = temp_exe.to_string_lossy(),
+        dst = current_exe.to_string_lossy(),
     );
     fs::write(&temp_bat, bat_content).map_err(|e| e.to_string())?;
 

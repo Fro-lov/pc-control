@@ -19,7 +19,9 @@ use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
 use windows_sys::Win32::System::Threading::CreateMutexW;
 
 fn notify_existing_instance(base_port: u16) -> bool {
-    for p in base_port..=base_port.saturating_add(20) {
+    let start_port = base_port.min(8765);
+    let end_port = base_port.saturating_add(20).max(8790);
+    for p in start_port..=end_port {
         let addr: SocketAddr = format!("127.0.0.1:{}", p).parse().unwrap();
         let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(250)) else {
             continue;
