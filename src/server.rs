@@ -326,16 +326,21 @@ fn handle_request(
         }
         let port = state.active_port.load(Ordering::Relaxed);
         let dev_id = query.get("device").map(|s| s.as_str()).unwrap_or("");
-        let (token, enabled, dev_name) = {
+        let (token, enabled, dev_name, was_activated) = {
             let cfg = state.cfg.lock().unwrap();
             if !dev_id.is_empty() {
                 if let Some(d) = cfg.devices.iter().find(|x| x.id == dev_id) {
-                    (d.token.clone(), cfg.enabled, Some(d.name.clone()))
+                    (
+                        d.token.clone(),
+                        cfg.enabled,
+                        Some(d.name.clone()),
+                        d.last_seen_unix.is_some(),
+                    )
                 } else {
-                    (cfg.token.clone(), cfg.enabled, None)
+                    (cfg.token.clone(), cfg.enabled, None, false)
                 }
             } else {
-                (cfg.token.clone(), cfg.enabled, None)
+                (cfg.token.clone(), cfg.enabled, None, false)
             }
         };
         let net_info = get_router_net_info();
@@ -352,6 +357,7 @@ fn handle_request(
                 enabled,
                 dev_name.as_deref(),
                 dev_opt,
+                was_activated,
                 ip_changed,
                 old_ip,
             ),
@@ -471,7 +477,11 @@ fn handle_request(
         let provided = query.get("token").map(|s| s.as_str()).unwrap_or("");
         if let Some((valid_tok, _)) = validate_token_and_touch(&state, provided, remote_ip) {
             state.limiter.lock().unwrap().reset(remote_ip);
-            let html = r#"<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=/"></head><body style="background:#0d1117;color:#e6edf3;font-family:sans-serif;padding:24px">Вход выполнен, перенаправление...<script>location.replace('/');</script></body></html>"#.to_string();
+            let target = if is_loopback(remote_ip) { "/" } else { "/?from=qr" };
+            let html = format!(
+                r#"<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url={t}"></head><body style="background:#0d1117;color:#e6edf3;font-family:sans-serif;padding:24px">Вход выполнен, перенаправление...<script>location.replace('{t}');</script></body></html>"#,
+                t = target
+            );
             send_html(req, 200, html, vec![make_session_cookie(&valid_tok)]);
         } else {
             state.limiter.lock().unwrap().record_fail(remote_ip);

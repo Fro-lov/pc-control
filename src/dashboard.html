@@ -272,6 +272,20 @@
 
   <div class="msg" id="msg"></div>
 
+  <div class="card" id="saveShortcutCard" style="display:none;border-color:#264268;background:#131f2e">
+    <div style="font-size:14px;font-weight:700;margin-bottom:6px">Сохраните пульт на телефон, чтобы не потерять</div>
+    <div style="font-size:12.5px;color:#b8c7d9;line-height:1.5;margin-bottom:10px">
+      Если вы открыли пульт через камеру, вкладка закроется после выхода.<br>
+      1. Нажмите <b>«Открыть в Chrome»</b> (или <b>«Скопировать адрес»</b>).<br>
+      2. В Chrome нажмите меню <b>⋮</b> → <b>«Добавить на гл. экран»</b> → <b>«Установить»</b>.
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn-primary btn-xs" id="openChromeBtn" style="flex:1;min-height:36px;display:none" onclick="openInChrome()">Открыть в Chrome</button>
+      <button class="btn-xs" style="flex:1;min-height:36px" onclick="copySiteUrl(this)">Скопировать адрес</button>
+      <button class="btn-xs" style="min-height:36px" onclick="skipShortcutHint()">Пропустить</button>
+    </div>
+  </div>
+
   <!-- Resources -->
   <details class="card-acc" open>
     <summary>
@@ -793,6 +807,47 @@ async function copyLocalClip() {
   catch (e) { el.select(); document.execCommand('copy'); showMsg('Скопировано'); }
 }
 
+function initShortcutHint(isLocal) {
+  const card = document.getElementById('saveShortcutCard');
+  if (isLocal) { card.style.display = 'none'; return; }
+  const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  if (isStandalone) { card.style.display = 'none'; return; }
+  const params = new URLSearchParams(location.search);
+  const fromQr = params.get('from') === 'qr';
+  if (fromQr) {
+    history.replaceState(null, '', '/');
+    localStorage.removeItem('pc_ctrl_skip_hint');
+  }
+  if (localStorage.getItem('pc_ctrl_skip_hint') === '1' && !fromQr) {
+    card.style.display = 'none';
+    return;
+  }
+  const isAndroid = /Android/i.test(navigator.userAgent);
+  document.getElementById('openChromeBtn').style.display = isAndroid ? 'inline-flex' : 'none';
+  card.style.display = 'block';
+}
+
+function openInChrome() {
+  const hostPort = location.host;
+  location.href = `intent://${hostPort}/#Intent;scheme=http;package=com.android.chrome;end`;
+}
+
+async function copySiteUrl(btn) {
+  const url = location.origin;
+  try {
+    await navigator.clipboard.writeText(url);
+    btn.textContent = 'Скопировано!';
+    setTimeout(() => { btn.textContent = 'Скопировать адрес'; }, 2000);
+  } catch (e) {
+    prompt('Скопируйте адрес пульта:', url);
+  }
+}
+
+function skipShortcutHint() {
+  localStorage.setItem('pc_ctrl_skip_hint', '1');
+  document.getElementById('saveShortcutCard').style.display = 'none';
+}
+
 async function checkUpdatesNow() {
   showMsg('Проверяю обновления...');
   try {
@@ -853,6 +908,7 @@ async function refreshStats() {
 
     if (d.running) renderRunning(d.running);
     renderDevices(d.devices || [], !!d.is_local);
+    initShortcutHint(!!d.is_local);
 
     if (d.power_pending) {
       showMsg(`Активен таймер (${d.power_pending}): осталось ${fmtRem(d.power_remaining_sec)}.`);

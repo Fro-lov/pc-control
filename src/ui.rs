@@ -21,6 +21,7 @@ pub fn render_qr_page(
     enabled: bool,
     device_name: Option<&str>,
     device_id: Option<&str>,
+    was_activated: bool,
     ip_changed: bool,
     old_ip: Option<&str>,
 ) -> String {
@@ -133,6 +134,27 @@ pub fn render_qr_page(
     let device_block = if let Some(did) = device_id {
         let dname = escape_html(device_name.unwrap_or("Мой телефон"));
         let did_esc = escape_html(did);
+        let wait_html = if was_activated {
+            r#"<div class="dev-wait" style="color:#56d364">Устройство уже активировано. Вы можете пересканировать QR-код или вернуться в пульт.</div>"#
+        } else {
+            r#"<div class="dev-wait" id="devWait">Ожидание сканирования QR-кода... После входа на телефоне эта страница автоматически вернётся в пульт.</div>"#
+        };
+        let poll_js = if was_activated {
+            String::new()
+        } else {
+            r#"setInterval(async () => {
+                try {
+                  const r = await fetch('/api/devices/status?id=' + encodeURIComponent(devId));
+                  if (r.ok) {
+                    const d = await r.json();
+                    if (d.activated) {
+                      await saveDevName();
+                      location.replace('/');
+                    }
+                  }
+                } catch (e) {}
+              }, 1500);"#.to_string()
+        };
         format!(
             r#"<div class="dev-box">
                 <label for="devName">Название устройства (если не менять — будет «Мой телефон»):</label>
@@ -140,11 +162,10 @@ pub fn render_qr_page(
                   <input type="text" id="devName" value="{dname}" placeholder="Мой телефон">
                   <button type="button" onclick="saveDevName()">Сохранить</button>
                 </div>
-                <div class="dev-wait" id="devWait">Ожидание сканирования QR-кода... После входа на телефоне эта страница автоматически вернётся в пульт.</div>
+                {wait_html}
             </div>
             <script>
               const devId = "{did_esc}";
-              let timer = null;
               async function saveDevName() {{
                 const name = document.getElementById('devName').value.trim() || 'Мой телефон';
                 await fetch('/api/devices/rename', {{
@@ -154,21 +175,12 @@ pub fn render_qr_page(
                 }});
               }}
               document.getElementById('devName').addEventListener('change', saveDevName);
-              setInterval(async () => {{
-                try {{
-                  const r = await fetch('/api/devices/status?id=' + encodeURIComponent(devId));
-                  if (r.ok) {{
-                    const d = await r.json();
-                    if (d.activated) {{
-                      await saveDevName();
-                      location.replace('/');
-                    }}
-                  }}
-                }} catch (e) {{}}
-              }}, 1500);
+              {poll_js}
             </script>"#,
             dname = dname,
             did_esc = did_esc,
+            wait_html = wait_html,
+            poll_js = poll_js,
         )
     } else {
         String::new()
@@ -258,6 +270,7 @@ pub fn render_qr_page(
   {extra_block}
   <div class="actions">
     <a class="btn-link btn-primary" href="/auth?token={token_html}">Открыть пульт на этом ПК</a>
+    <button type="button" onclick="navigator.clipboard.writeText('{main_url_esc}').then(() => this.textContent='Скопировано!')">Копировать ссылку входа</button>
     <a class="btn-link" href="/">← Назад в пульт</a>
     <form method="POST" action="/qr/rotate">
       <button type="submit">Сбросить общий токен</button>
@@ -273,7 +286,8 @@ pub fn render_qr_page(
         main_card = main_card,
         router_help_block = router_help_block,
         extra_block = extra_block,
-        token_html = escape_html(token)
+        token_html = escape_html(token),
+        main_url_esc = escape_html(&main_url)
     )
 }
 
