@@ -20,6 +20,7 @@ pub fn render_qr_page(
     token: &str,
     enabled: bool,
     device_name: Option<&str>,
+    device_id: Option<&str>,
 ) -> String {
     let main_url = format!("http://{}:{}/auth?token={}", primary_ip, port, token);
     let main_svg = render_qr_svg(&main_url);
@@ -74,6 +75,50 @@ pub fn render_qr_page(
         None => "Подключение смартфона к PC Control".to_string(),
     };
 
+    let device_block = if let Some(did) = device_id {
+        let dname = escape_html(device_name.unwrap_or("Мой телефон"));
+        let did_esc = escape_html(did);
+        format!(
+            r#"<div class="dev-box">
+                <label for="devName">Название устройства (если не менять — будет «Мой телефон»):</label>
+                <div class="dev-row">
+                  <input type="text" id="devName" value="{dname}" placeholder="Мой телефон">
+                  <button type="button" onclick="saveDevName()">Сохранить</button>
+                </div>
+                <div class="dev-wait" id="devWait">Ожидание сканирования QR-кода... После входа на телефоне эта страница автоматически вернётся в пульт.</div>
+            </div>
+            <script>
+              const devId = "{did_esc}";
+              let timer = null;
+              async function saveDevName() {{
+                const name = document.getElementById('devName').value.trim() || 'Мой телефон';
+                await fetch('/api/devices/rename', {{
+                  method: 'POST',
+                  headers: {{'Content-Type':'application/json'}},
+                  body: JSON.stringify({{ id: devId, name }})
+                }});
+              }}
+              document.getElementById('devName').addEventListener('change', saveDevName);
+              setInterval(async () => {{
+                try {{
+                  const r = await fetch('/api/devices/status?id=' + encodeURIComponent(devId));
+                  if (r.ok) {{
+                    const d = await r.json();
+                    if (d.activated) {{
+                      await saveDevName();
+                      location.replace('/');
+                    }}
+                  }}
+                }} catch (e) {{}}
+              }}, 1500);
+            </script>"#,
+            dname = dname,
+            did_esc = did_esc,
+        )
+    } else {
+        String::new()
+    };
+
     format!(
         r#"<!doctype html>
 <html lang="ru">
@@ -119,6 +164,17 @@ pub fn render_qr_page(
   }}
   .btn-primary {{ background: #1f6feb; border-color: #1f6feb; color: #fff; }}
   button:hover, .btn-link:hover {{ opacity: .9; }}
+  .dev-box {{
+    background: #161b22; border: 1px solid #2b456b; border-radius: 12px;
+    padding: 14px 16px; margin-bottom: 18px;
+  }}
+  .dev-box label {{ display: block; font-size: 13px; color: #8b949e; margin-bottom: 8px; }}
+  .dev-row {{ display: flex; gap: 8px; }}
+  .dev-row input {{
+    flex: 1; padding: 10px 12px; border-radius: 10px; border: 1px solid #30363d;
+    background: #0d1117; color: #e6edf3; font-size: 14px; outline: none;
+  }}
+  .dev-wait {{ margin-top: 10px; font-size: 12px; color: #58a6ff; }}
 </style>
 </head>
 <body>
@@ -133,10 +189,12 @@ pub fn render_qr_page(
     3. Страница <code>/qr</code> доступна только локально с этого ПК (<code>127.0.0.1</code>).<br>
     4. Токен для ручного ввода: <code>{token_html}</code>
   </div>
+  {device_block}
   {main_card}
   {extra_block}
   <div class="actions">
     <a class="btn-link btn-primary" href="/auth?token={token_html}">Открыть пульт на этом ПК</a>
+    <a class="btn-link" href="/">← Назад в пульт</a>
     <form method="POST" action="/qr/rotate">
       <button type="submit">Сбросить общий токен</button>
     </form>
@@ -146,6 +204,7 @@ pub fn render_qr_page(
 </html>"#,
         heading = heading,
         status_badge = status_badge,
+        device_block = device_block,
         main_card = main_card,
         extra_block = extra_block,
         token_html = escape_html(token)
@@ -536,6 +595,14 @@ pub const DASHBOARD_HTML: &str = r###"<!doctype html>
       <label class="mod-row"><span>Буфер обмена</span><input type="checkbox" id="sw_clipboard" onchange="saveModules()"></label>
       <label class="mod-row"><span>Открытые приложения</span><input type="checkbox" id="sw_running_apps" onchange="saveModules()"></label>
       <label class="mod-row"><span>Быстрый запуск (Пуск)</span><input type="checkbox" id="sw_start_menu" onchange="saveModules()"></label>
+    </div>
+  </details>
+
+  <details>
+    <summary>Настройки</summary>
+    <div class="mod-list">
+      <label class="mod-row"><span>Автозапуск вместе с Windows</span><input type="checkbox" id="sw_autostart" onchange="saveModules()"></label>
+      <label class="mod-row"><span>Открывать панель управления на ПК даже когда добавлено устройство</span><input type="checkbox" id="sw_open_on_start" onchange="saveModules()"></label>
       <label class="mod-row"><span>Автообновление при запуске</span><input type="checkbox" id="sw_auto_update" onchange="saveModules()"></label>
     </div>
   </details>
@@ -602,16 +669,16 @@ async function apiFetch(url, opts = {}) {
   return r;
 }
 
-function applyModulesUI(m, autoUpd) {
+function applyModulesUI(m, autoUpd, autostart, openStart) {
   currentModules = m;
   document.getElementById('sw_screenshot').checked = !!m.screenshot;
   document.getElementById('sw_network').checked = !!m.network;
   document.getElementById('sw_clipboard').checked = !!m.clipboard;
   document.getElementById('sw_running_apps').checked = !!m.running_apps;
   document.getElementById('sw_start_menu').checked = !!m.start_menu;
-  if (autoUpd !== undefined) {
-    document.getElementById('sw_auto_update').checked = !!autoUpd;
-  }
+  if (autoUpd !== undefined) document.getElementById('sw_auto_update').checked = !!autoUpd;
+  if (autostart !== undefined) document.getElementById('sw_autostart').checked = !!autostart;
+  if (openStart !== undefined) document.getElementById('sw_open_on_start').checked = !!openStart;
 
   document.getElementById('modScreenshot').style.display = m.screenshot ? 'block' : 'none';
   document.getElementById('netCard').style.display = m.network ? 'block' : 'none';
@@ -633,7 +700,9 @@ async function saveModules() {
     clipboard: document.getElementById('sw_clipboard').checked,
     running_apps: document.getElementById('sw_running_apps').checked,
     start_menu: document.getElementById('sw_start_menu').checked,
-    auto_update: document.getElementById('sw_auto_update').checked
+    auto_update: document.getElementById('sw_auto_update').checked,
+    autostart: document.getElementById('sw_autostart').checked,
+    open_on_start_with_devices: document.getElementById('sw_open_on_start').checked
   };
   try {
     const r = await apiFetch('/api/modules', {
@@ -643,7 +712,7 @@ async function saveModules() {
     });
     if (r.ok) {
       const res = await r.json();
-      applyModulesUI(res.modules || res, res.auto_update);
+      applyModulesUI(res.modules || res, res.auto_update, res.autostart, res.open_on_start_with_devices);
       refreshStats();
     }
   } catch (e) {}
@@ -690,13 +759,11 @@ function renderDevices(devices, isLocal) {
 }
 
 async function addDevicePrompt() {
-  const name = prompt('Название устройства (например, Телефон):', 'Мой телефон');
-  if (!name || !name.trim()) return;
   try {
     const r = await apiFetch('/api/devices/add', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: name.trim() })
+      body: JSON.stringify({ name: 'Мой телефон' })
     });
     const d = await r.json();
     if (r.ok && d.id) {
@@ -839,7 +906,7 @@ async function refreshStats() {
     if (!r.ok) return;
     const d = await r.json();
     if (d.version) document.getElementById('verBadge').textContent = 'v' + d.version;
-    if (d.modules) applyModulesUI(d.modules, d.auto_update);
+    if (d.modules) applyModulesUI(d.modules, d.auto_update, d.autostart, d.open_on_start_with_devices);
     if (d.update && d.update.update_available) {
       document.getElementById('updateBanner').style.display = 'block';
       const stMap = { downloading: 'Скачивание...', installing: 'Установка и перезапуск...' };

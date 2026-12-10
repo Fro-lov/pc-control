@@ -47,6 +47,7 @@ pub struct AppConfig {
     pub token: String,
     pub enabled: bool,
     pub auto_update: bool,
+    pub open_on_start_with_devices: bool,
     pub modules: ModulesConfig,
     pub devices: Vec<DeviceEntry>,
 }
@@ -58,6 +59,7 @@ impl Default for AppConfig {
             token: generate_token(),
             enabled: true,
             auto_update: true,
+            open_on_start_with_devices: false,
             modules: ModulesConfig::default(),
             devices: Vec::new(),
         }

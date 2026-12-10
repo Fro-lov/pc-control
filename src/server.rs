@@ -1,11 +1,12 @@
 use crate::config::{constant_time_eq, generate_token, save_config, DeviceEntry, ModulesConfig, SharedState};
+use crate::tray::show_balloon;
 use crate::ui::{render_qr_page, DASHBOARD_HTML, LOGIN_HTML};
-use crate::updater::{download_and_install, UpdateState, CURRENT_VERSION};
+use crate::updater::{download_and_install, parse_semver, UpdateState, CURRENT_VERSION};
 use crate::win_api::{
     capture_screen, collect_start_apps, default_app_icon_png, enum_visible_windows,
-    extract_icon_png, get_clipboard_text, get_primary_and_extra_ips, launch_shortcut,
-    lock_workstation, monitor_off, query_nvidia_gpu, set_clipboard_text, StartAppsPayload,
-    CREATE_NO_WINDOW,
+    extract_icon_png, get_clipboard_text, get_primary_and_extra_ips, is_autostart_enabled,
+    launch_shortcut, lock_workstation, monitor_off, query_nvidia_gpu, set_autostart,
+    set_clipboard_text, StartAppsPayload, CREATE_NO_WINDOW,
 };
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -56,6 +57,8 @@ struct DeviceView {
 struct StatsPayload {
     version: String,
     auto_update: bool,
+    autostart: bool,
+    open_on_start_with_devices: bool,
     update: UpdateState,
     is_local: bool,
     devices: Vec<DeviceView>,
@@ -254,6 +257,36 @@ fn handle_request(
     let (path, query) = parse_query(&full_url);
     let method = req.method().clone();
 
+    // Single-instance check & takeover (127.0.0.1 only)
+    if path == "/api/instance" {
+        if !is_loopback(remote_ip) {
+            send_json(req, 403, &serde_json::json!({"error": "Forbidden"}), vec![]);
+            return;
+        }
+        if method == Method::Post && query.get("action").map(|s| s.as_str()) == Some("takeover") {
+            send_json(req, 200, &serde_json::json!({"ok": true}), vec![]);
+            thread::spawn(|| {
+                thread::sleep(Duration::from_millis(100));
+                std::process::exit(0);
+            });
+            return;
+        }
+        let other_ver = query.get("ver").map(|s| s.as_str()).unwrap_or("0.0.0");
+        if parse_semver(other_ver) <= parse_semver(CURRENT_VERSION) {
+            show_balloon(
+                "PC Control",
+                &format!("Приложение уже запущено (v{})", CURRENT_VERSION),
+            );
+        }
+        send_json(
+            req,
+            200,
+            &serde_json::json!({"app": "pc-control", "version": CURRENT_VERSION}),
+            vec![],
+        );
+        return;
+    }
+
     // Local-only QR setup pages (always accessible from 127.0.0.1 even if server is paused)
     if path == "/qr" && method == Method::Get {
         if !is_loopback(remote_ip) {
@@ -275,10 +308,19 @@ fn handle_request(
             }
         };
         let (primary_ip, extra_ips) = get_primary_and_extra_ips();
+        let dev_opt = if dev_id.is_empty() { None } else { Some(dev_id) };
         send_html(
             req,
             200,
-            render_qr_page(&primary_ip, &extra_ips, port, &token, enabled, dev_name.as_deref()),
+            render_qr_page(
+                &primary_ip,
+                &extra_ips,
+                port,
+                &token,
+                enabled,
+                dev_name.as_deref(),
+                dev_opt,
+            ),
             vec![],
         );
         return;
@@ -295,6 +337,50 @@ fn handle_request(
             save_config(&cfg);
         }
         redirect(req, "/qr", vec![]);
+        return;
+    }
+
+    if path == "/api/devices/status" && method == Method::Get {
+        if !is_loopback(remote_ip) {
+            send_json(req, 403, &serde_json::json!({"error": "Forbidden"}), vec![]);
+            return;
+        }
+        let id = query.get("id").map(|s| s.as_str()).unwrap_or("");
+        let activated = state
+            .cfg
+            .lock()
+            .unwrap()
+            .devices
+            .iter()
+            .find(|d| d.id == id)
+            .map(|d| d.last_seen_unix.is_some())
+            .unwrap_or(false);
+        send_json(req, 200, &serde_json::json!({"activated": activated}), vec![]);
+        return;
+    }
+
+    if path == "/api/devices/rename" && method == Method::Post {
+        if !is_loopback(remote_ip) {
+            send_json(req, 403, &serde_json::json!({"error": "Forbidden"}), vec![]);
+            return;
+        }
+        let body = read_body_json(&mut req);
+        let id = body.get("id").and_then(|v| v.as_str()).unwrap_or("");
+        let name = body
+            .get("name")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Мой телефон")
+            .trim()
+            .to_string();
+        let final_name = if name.is_empty() { "Мой телефон".to_string() } else { name };
+        {
+            let mut cfg = state.cfg.lock().unwrap();
+            if let Some(d) = cfg.devices.iter_mut().find(|x| x.id == id) {
+                d.name = final_name.clone();
+                save_config(&cfg);
+            }
+        }
+        send_json(req, 200, &serde_json::json!({"ok": true, "name": final_name}), vec![]);
         return;
     }
 
@@ -320,9 +406,14 @@ fn handle_request(
     }
 
     // Check if server is paused from tray
-    let (enabled, auto_update, modules) = {
+    let (enabled, auto_update, open_on_start, modules) = {
         let cfg = state.cfg.lock().unwrap();
-        (cfg.enabled, cfg.auto_update, cfg.modules.clone())
+        (
+            cfg.enabled,
+            cfg.auto_update,
+            cfg.open_on_start_with_devices,
+            cfg.modules.clone(),
+        )
     };
 
     if !enabled {
@@ -535,6 +626,8 @@ fn handle_request(
             let payload = StatsPayload {
                 version: CURRENT_VERSION.to_string(),
                 auto_update,
+                autostart: is_autostart_enabled(),
+                open_on_start_with_devices: open_on_start,
                 update: update_info,
                 is_local: is_loopback(remote_ip),
                 devices,
@@ -596,7 +689,7 @@ fn handle_request(
         }
         (Method::Post, "/api/modules") => {
             let body = read_body_json(&mut req);
-            let (updated, auto_upd) = {
+            let (updated, auto_upd, open_start) = {
                 let mut cfg = state.cfg.lock().unwrap();
                 if let Some(v) = body.get("screenshot").and_then(|x| x.as_bool()) {
                     cfg.modules.screenshot = v;
@@ -616,13 +709,24 @@ fn handle_request(
                 if let Some(v) = body.get("auto_update").and_then(|x| x.as_bool()) {
                     cfg.auto_update = v;
                 }
+                if let Some(v) = body.get("open_on_start_with_devices").and_then(|x| x.as_bool()) {
+                    cfg.open_on_start_with_devices = v;
+                }
                 save_config(&cfg);
-                (cfg.modules.clone(), cfg.auto_update)
+                (cfg.modules.clone(), cfg.auto_update, cfg.open_on_start_with_devices)
             };
+            if let Some(v) = body.get("autostart").and_then(|x| x.as_bool()) {
+                set_autostart(v);
+            }
             send_json(
                 req,
                 200,
-                &serde_json::json!({"modules": updated, "auto_update": auto_upd}),
+                &serde_json::json!({
+                    "modules": updated,
+                    "auto_update": auto_upd,
+                    "autostart": is_autostart_enabled(),
+                    "open_on_start_with_devices": open_start
+                }),
                 vec![],
             );
         }

@@ -35,7 +35,7 @@ impl Default for UpdateState {
     }
 }
 
-fn parse_semver(v: &str) -> (u32, u32, u32) {
+pub fn parse_semver(v: &str) -> (u32, u32, u32) {
     let clean = v.trim().trim_start_matches('v').trim_start_matches('V');
     let core = clean.split('-').next().unwrap_or(clean);
     let mut parts = core.split('.');

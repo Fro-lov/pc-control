@@ -17,6 +17,10 @@ use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData,
 };
 use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+use windows_sys::Win32::System::Registry::{
+    RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY,
+    HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_SZ,
+};
 use windows_sys::Win32::System::Shutdown::LockWorkStation;
 use windows_sys::Win32::UI::Shell::{ShellExecuteW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON};
 
@@ -606,6 +610,62 @@ pub fn open_url_in_browser(url: &str) {
             std::ptr::null(),
             SW_SHOWNORMAL as i32,
         );
+    }
+}
+
+pub fn is_autostart_enabled() -> bool {
+    let subkey = to_wide("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+    let val_name = to_wide("PcControl");
+    unsafe {
+        let mut hkey: HKEY = std::ptr::null_mut();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, subkey.as_ptr(), 0, KEY_QUERY_VALUE, &mut hkey) != 0 {
+            return false;
+        }
+        let res = RegQueryValueExW(
+            hkey,
+            val_name.as_ptr(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        );
+        RegCloseKey(hkey);
+        res == 0
+    }
+}
+
+pub fn set_autostart(enable: bool) -> bool {
+    let subkey = to_wide("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+    let val_name = to_wide("PcControl");
+    unsafe {
+        let mut hkey: HKEY = std::ptr::null_mut();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, subkey.as_ptr(), 0, KEY_SET_VALUE, &mut hkey) != 0 {
+            return false;
+        }
+        let ok = if enable {
+            let exe = std::env::current_exe()
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_default();
+            if exe.is_empty() {
+                false
+            } else {
+                let cmd = format!("\"{}\" --silent", exe);
+                let wide = to_wide(&cmd);
+                RegSetValueExW(
+                    hkey,
+                    val_name.as_ptr(),
+                    0,
+                    REG_SZ,
+                    wide.as_ptr() as *const u8,
+                    (wide.len() * 2) as u32,
+                ) == 0
+            }
+        } else {
+            let res = RegDeleteValueW(hkey, val_name.as_ptr());
+            res == 0 || res == 2 // ERROR_FILE_NOT_FOUND
+        };
+        RegCloseKey(hkey);
+        ok
     }
 }
 

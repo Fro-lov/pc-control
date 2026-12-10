@@ -1,11 +1,12 @@
 use crate::config::{generate_token, save_config, SharedState};
-use crate::win_api::open_url_in_browser;
-use std::sync::atomic::Ordering;
+use crate::win_api::{is_autostart_enabled, open_url_in_browser, set_autostart};
+use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Shell::{
-    Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
+    Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE,
+    NIM_MODIFY, NOTIFYICONDATAW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
@@ -18,13 +19,40 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 const WM_TRAYICON: u32 = WM_APP + 1;
 const ID_QR: usize = 1001;
 const ID_TOGGLE: usize = 1002;
-const ID_ROTATE: usize = 1003;
-const ID_EXIT: usize = 1004;
+const ID_AUTOSTART: usize = 1003;
+const ID_ROTATE: usize = 1004;
+const ID_EXIT: usize = 1005;
 
 static TRAY_STATE: OnceLock<Arc<SharedState>> = OnceLock::new();
+static TRAY_HWND: AtomicIsize = AtomicIsize::new(0);
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn copy_wide_slice(dst: &mut [u16], text: &str) {
+    dst.fill(0);
+    let w = wide(text);
+    let n = w.len().min(dst.len().saturating_sub(1));
+    dst[..n].copy_from_slice(&w[..n]);
+}
+
+pub fn show_balloon(title: &str, msg: &str) {
+    let raw = TRAY_HWND.load(Ordering::Relaxed);
+    if raw == 0 {
+        return;
+    }
+    unsafe {
+        let mut nid: NOTIFYICONDATAW = std::mem::zeroed();
+        nid.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
+        nid.hWnd = raw as HWND;
+        nid.uID = 1;
+        nid.uFlags = NIF_INFO;
+        nid.dwInfoFlags = NIIF_INFO;
+        copy_wide_slice(&mut nid.szInfoTitle, title);
+        copy_wide_slice(&mut nid.szInfo, msg);
+        Shell_NotifyIconW(NIM_MODIFY, &nid);
+    }
 }
 
 unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -49,6 +77,10 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                             save_config(&cfg);
                         }
                     }
+                }
+                ID_AUTOSTART => {
+                    let cur = is_autostart_enabled();
+                    set_autostart(!cur);
                 }
                 ID_ROTATE => {
                     if let Some(st) = TRAY_STATE.get() {
@@ -93,10 +125,12 @@ unsafe fn show_menu(hwnd: HWND) {
         .get()
         .and_then(|s| s.cfg.lock().ok().map(|c| c.enabled))
         .unwrap_or(true);
+    let autostart = is_autostart_enabled();
 
     let t_qr = wide("Подключить телефон (QR-код)...");
     let t_toggle = wide("Веб-пульт включён");
-    let t_rotate = wide("Сменить токен доступа");
+    let t_autostart = wide("Автозапуск вместе с Windows");
+    let t_rotate = wide("Сбросить общий токен");
     let t_exit = wide("Выход");
 
     AppendMenuW(hmenu, MF_STRING, ID_QR, t_qr.as_ptr());
@@ -105,6 +139,12 @@ unsafe fn show_menu(hwnd: HWND) {
         MF_STRING | if enabled { MF_CHECKED } else { MF_UNCHECKED },
         ID_TOGGLE,
         t_toggle.as_ptr(),
+    );
+    AppendMenuW(
+        hmenu,
+        MF_STRING | if autostart { MF_CHECKED } else { MF_UNCHECKED },
+        ID_AUTOSTART,
+        t_autostart.as_ptr(),
     );
     AppendMenuW(hmenu, MF_STRING, ID_ROTATE, t_rotate.as_ptr());
     AppendMenuW(hmenu, MF_SEPARATOR, 0, std::ptr::null());
@@ -125,7 +165,7 @@ unsafe fn remove_tray_icon(hwnd: HWND) {
     Shell_NotifyIconW(NIM_DELETE, &nid);
 }
 
-pub fn run_tray_loop(state: Arc<SharedState>) {
+pub fn run_tray_loop(state: Arc<SharedState>, startup_msg: &str) {
     let _ = TRAY_STATE.set(state);
     unsafe {
         let hinst = GetModuleHandleW(std::ptr::null());
@@ -158,6 +198,7 @@ pub fn run_tray_loop(state: Arc<SharedState>) {
             hinst,
             std::ptr::null(),
         );
+        TRAY_HWND.store(hwnd as isize, Ordering::Relaxed);
 
         let mut nid: NOTIFYICONDATAW = std::mem::zeroed();
         nid.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
@@ -166,10 +207,10 @@ pub fn run_tray_loop(state: Arc<SharedState>) {
         nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
         nid.uCallbackMessage = WM_TRAYICON;
         nid.hIcon = LoadIconW(std::ptr::null_mut(), IDI_APPLICATION);
-        let tip = wide("PC Control — локальный пульт");
-        let copy_len = tip.len().min(nid.szTip.len());
-        nid.szTip[..copy_len].copy_from_slice(&tip[..copy_len]);
+        copy_wide_slice(&mut nid.szTip, "PC Control — локальный пульт");
         Shell_NotifyIconW(NIM_ADD, &nid);
+
+        show_balloon("PC Control", startup_msg);
 
         let mut msg: MSG = std::mem::zeroed();
         while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
