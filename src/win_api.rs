@@ -694,6 +694,18 @@ pub fn monitor_off() {
     }
 }
 
+pub fn monitor_on() {
+    #[link(name = "user32")]
+    extern "system" {
+        fn mouse_event(dwFlags: u32, dx: i32, dy: i32, dwData: u32, dwExtraInfo: usize);
+    }
+    unsafe {
+        PostMessageW(HWND_BROADCAST, WM_SYSCOMMAND, SC_MONITORPOWER as usize, -1);
+        // MOUSEEVENTF_MOVE = 0x0001 (0-pixel move wakes display from standby)
+        mouse_event(0x0001, 0, 0, 0, 0);
+    }
+}
+
 pub fn open_url_in_browser(url: &str) {
     let op = to_wide("open");
     let target = to_wide(url);

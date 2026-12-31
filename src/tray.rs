@@ -17,11 +17,35 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 const WM_TRAYICON: u32 = WM_APP + 1;
+const WM_POWERBROADCAST: u32 = 0x0218;
+const PBT_POWERSETTINGCHANGE: usize = 0x8013;
 const ID_QR: usize = 1001;
 const ID_TOGGLE: usize = 1002;
 const ID_AUTOSTART: usize = 1003;
 const ID_ROTATE: usize = 1004;
 const ID_EXIT: usize = 1005;
+
+// GUID_CONSOLE_DISPLAY_STATE {6FE69556-704A-47A0-8F24-C28D936FDA47} in little-endian bytes
+const GUID_CONSOLE_DISPLAY_STATE: [u8; 16] = [
+    0x56, 0x95, 0xE6, 0x6F, 0x4A, 0x70, 0xA0, 0x47,
+    0x8F, 0x24, 0xC2, 0x8D, 0x93, 0x6F, 0xDA, 0x47,
+];
+
+#[repr(C)]
+struct PowerBroadcastSetting {
+    power_setting: [u8; 16],
+    data_length: u32,
+    data: [u8; 4],
+}
+
+#[link(name = "user32")]
+extern "system" {
+    fn RegisterPowerSettingNotification(
+        hRecipient: HWND,
+        PowerSettingGuid: *const u8,
+        Flags: u32,
+    ) -> *mut core::ffi::c_void;
+}
 
 static TRAY_STATE: OnceLock<Arc<SharedState>> = OnceLock::new();
 static TRAY_HWND: AtomicIsize = AtomicIsize::new(0);
@@ -99,6 +123,18 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                 _ => {}
             }
             0
+        }
+        WM_POWERBROADCAST => {
+            if wparam == PBT_POWERSETTINGCHANGE && lparam != 0 {
+                let pbs = &*(lparam as *const PowerBroadcastSetting);
+                if pbs.power_setting == GUID_CONSOLE_DISPLAY_STATE && pbs.data_length >= 1 {
+                    let is_on = pbs.data[0] != 0;
+                    if let Some(st) = TRAY_STATE.get() {
+                        st.monitor_on.store(is_on, Ordering::Relaxed);
+                    }
+                }
+            }
+            1
         }
         WM_DESTROY => {
             remove_tray_icon(hwnd);
@@ -200,6 +236,7 @@ pub fn run_tray_loop(state: Arc<SharedState>, startup_msg: &str) {
             std::ptr::null(),
         );
         TRAY_HWND.store(hwnd as isize, Ordering::Relaxed);
+        RegisterPowerSettingNotification(hwnd, GUID_CONSOLE_DISPLAY_STATE.as_ptr(), 0);
 
         let mut nid: NOTIFYICONDATAW = std::mem::zeroed();
         nid.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;

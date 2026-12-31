@@ -1,11 +1,12 @@
 use crate::config::{constant_time_eq, generate_token, save_config, DeviceEntry, ModulesConfig, SharedState};
+use crate::quota::{query_gemini_quota, QuotaPayload};
 use crate::tray::show_balloon;
 use crate::ui::{render_qr_page, DASHBOARD_HTML, FAQ_HTML, LOGIN_HTML};
 use crate::updater::{check_for_updates, download_and_install, parse_semver, UpdateState, CURRENT_VERSION};
 use crate::win_api::{
     capture_screen, collect_start_apps, default_app_icon_png, enum_visible_windows,
     extract_icon_png, get_clipboard_text, get_router_net_info, is_autostart_enabled,
-    launch_shortcut, lock_workstation, monitor_off, query_nvidia_gpu, set_autostart,
+    launch_shortcut, lock_workstation, monitor_off, monitor_on, query_nvidia_gpu, set_autostart,
     set_clipboard_text, StartAppsPayload, CREATE_NO_WINDOW,
 };
 use serde::Serialize;
@@ -71,8 +72,10 @@ struct StatsPayload {
     uptime_sec: u64,
     gpu: Option<crate::win_api::GpuInfo>,
     net: Option<NetSpeed>,
+    quota: Option<QuotaPayload>,
     running: Option<RunningPayload>,
     modules: ModulesConfig,
+    monitor_on: bool,
     power_pending: Option<String>,
     power_remaining_sec: u64,
 }
@@ -613,7 +616,7 @@ fn handle_request(
                 let dt = m.last_net_ts.elapsed().as_secs_f64().max(0.1);
                 m.last_net_ts = Instant::now();
                 let (mut rx, mut tx) = (0u64, 0u64);
-                for (_name, data) in m.nets.iter() {
+                for data in m.nets.values() {
                     rx += data.received();
                     tx += data.transmitted();
                 }
@@ -733,6 +736,12 @@ fn handle_request(
                     })
                     .collect()
             };
+            let quota = if modules.ai_quota {
+                Some(query_gemini_quota())
+            } else {
+                None
+            };
+
             let payload = StatsPayload {
                 version: CURRENT_VERSION.to_string(),
                 auto_update,
@@ -749,8 +758,10 @@ fn handle_request(
                 uptime_sec: System::uptime(),
                 gpu: query_nvidia_gpu(),
                 net,
+                quota,
                 running,
                 modules,
+                monitor_on: state.monitor_on.load(Ordering::Relaxed),
                 power_pending: pending,
                 power_remaining_sec: rem_sec,
             };
@@ -829,6 +840,9 @@ fn handle_request(
                 }
                 if let Some(v) = body.get("start_menu").and_then(|x| x.as_bool()) {
                     cfg.modules.start_menu = v;
+                }
+                if let Some(v) = body.get("ai_quota").and_then(|x| x.as_bool()) {
+                    cfg.modules.ai_quota = v;
                 }
                 if let Some(v) = body.get("auto_update").and_then(|x| x.as_bool()) {
                     cfg.auto_update = v;
@@ -1063,11 +1077,22 @@ fn handle_request(
                     );
                 }
                 "monitor_off" => {
+                    state.monitor_on.store(false, Ordering::Relaxed);
                     monitor_off();
                     send_json(
                         req,
                         200,
-                        &serde_json::json!({"ok": true, "message": "Монитор переведён в режим ожидания"}),
+                        &serde_json::json!({"ok": true, "message": "Монитор переведён в режим ожидания", "monitor_on": false}),
+                        vec![],
+                    );
+                }
+                "monitor_on" => {
+                    state.monitor_on.store(true, Ordering::Relaxed);
+                    monitor_on();
+                    send_json(
+                        req,
+                        200,
+                        &serde_json::json!({"ok": true, "message": "Монитор включён", "monitor_on": true}),
                         vec![],
                     );
                 }

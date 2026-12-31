@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::net::IpAddr;
 use std::path::PathBuf;
-use std::sync::atomic::AtomicU16;
+use std::sync::atomic::{AtomicBool, AtomicU16};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
@@ -17,6 +17,7 @@ pub struct ModulesConfig {
     pub clipboard: bool,
     pub running_apps: bool,
     pub start_menu: bool,
+    pub ai_quota: bool,
 }
 
 impl Default for ModulesConfig {
@@ -27,6 +28,7 @@ impl Default for ModulesConfig {
             clipboard: false,
             running_apps: false,
             start_menu: false,
+            ai_quota: false,
         }
     }
 }
@@ -150,6 +152,7 @@ impl RateLimiter {
 pub struct SharedState {
     pub cfg: Mutex<AppConfig>,
     pub active_port: AtomicU16,
+    pub monitor_on: AtomicBool,
     pub limiter: Mutex<RateLimiter>,
     pub power_pending: Mutex<Option<(String, Instant)>>,
     pub icon_cache: Mutex<HashMap<String, Vec<u8>>>,
@@ -162,6 +165,7 @@ impl SharedState {
         Arc::new(Self {
             cfg: Mutex::new(cfg),
             active_port: AtomicU16::new(p),
+            monitor_on: AtomicBool::new(true),
             limiter: Mutex::new(RateLimiter::default()),
             power_pending: Mutex::new(None),
             icon_cache: Mutex::new(HashMap::new()),

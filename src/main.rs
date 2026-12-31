@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod config;
+mod quota;
 mod server;
 mod tray;
 mod ui;
@@ -74,10 +75,8 @@ fn main() {
             .chain(std::iter::once(0))
             .collect();
         let _mutex = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
-        if GetLastError() == ERROR_ALREADY_EXISTS {
-            if notify_existing_instance(base_port) {
-                return;
-            }
+        if GetLastError() == ERROR_ALREADY_EXISTS && notify_existing_instance(base_port) {
+            return;
         }
     }
 

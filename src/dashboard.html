@@ -144,6 +144,7 @@
   input[type="search"]:focus, textarea:focus { border-color: var(--accent); }
   .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   .btn-danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+  .btn-monitor-on { background: #1a3a27; border-color: #2ea043; color: #7ee787; }
   .btn-xs { min-height: 30px; padding: 5px 10px; font-size: 12px; border-radius: 8px; }
   .btn-full { width: 100%; }
 
@@ -419,9 +420,9 @@
           <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
           <span>Блок</span>
         </button>
-        <button onclick="sendPower('monitor_off')">
+        <button id="monitorBtn" onclick="toggleMonitor()">
           <svg class="ico" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
-          <span>Выкл. монитор</span>
+          <span id="monitorBtnText">Выкл. монитор</span>
         </button>
         <button onclick="confirmPower('sleep', 'Перевести ПК в спящий режим?')">
           <svg class="ico" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
@@ -464,6 +465,14 @@
       </div>
     </div>
   </details>
+
+  <div class="card" id="modQuota" style="display:none">
+    <div class="sum-left" style="font-size:14px;font-weight:600;margin-bottom:10px">
+      <svg class="ico" viewBox="0 0 24 24"><path d="M12 2L14.5 9.5L22 12L14.5 14.5L12 22L9.5 14.5L2 12L9.5 9.5Z"/></svg>
+      <span>Лимиты Gemini</span>
+    </div>
+    <div id="quotaBox"><div class="app-sub">Загрузка...</div></div>
+  </div>
 
   <!-- Optional Modules -->
   <div class="card" id="modClipboard" style="display:none">
@@ -537,6 +546,7 @@
         <label class="mod-row"><span>Буфер обмена</span><input type="checkbox" id="sw_clipboard" onchange="saveModules()"></label>
         <label class="mod-row"><span>Открытые приложения</span><input type="checkbox" id="sw_running_apps" onchange="saveModules()"></label>
         <label class="mod-row"><span>Быстрый запуск (Пуск)</span><input type="checkbox" id="sw_start_menu" onchange="saveModules()"></label>
+        <label class="mod-row"><span>Лимиты Gemini (Antigravity)</span><input type="checkbox" id="sw_ai_quota" onchange="saveModules()"></label>
       </div>
     </div>
   </details>
@@ -578,7 +588,7 @@
   </div>
 
 <script>
-let currentModules = { screenshot: true, network: false, clipboard: false, running_apps: false, start_menu: false };
+let currentModules = { screenshot: true, network: false, clipboard: false, running_apps: false, start_menu: false, ai_quota: false };
 let startLoaded = false;
 
 function esc(s) {
@@ -639,6 +649,7 @@ function applyModulesUI(m, autoUpd, autostart, openStart) {
   document.getElementById('sw_clipboard').checked = !!m.clipboard;
   document.getElementById('sw_running_apps').checked = !!m.running_apps;
   document.getElementById('sw_start_menu').checked = !!m.start_menu;
+  document.getElementById('sw_ai_quota').checked = !!m.ai_quota;
   if (autoUpd !== undefined) document.getElementById('sw_auto_update').checked = !!autoUpd;
   if (autostart !== undefined) document.getElementById('sw_autostart').checked = !!autostart;
   if (openStart !== undefined) document.getElementById('sw_open_on_start').checked = !!openStart;
@@ -648,6 +659,7 @@ function applyModulesUI(m, autoUpd, autostart, openStart) {
   document.getElementById('modClipboard').style.display = m.clipboard ? 'block' : 'none';
   document.getElementById('modRunning').style.display = m.running_apps ? 'block' : 'none';
   document.getElementById('modStart').style.display = m.start_menu ? 'block' : 'none';
+  document.getElementById('modQuota').style.display = m.ai_quota ? 'block' : 'none';
 
   if (m.start_menu && !startLoaded) {
     startLoaded = true;
@@ -662,6 +674,7 @@ async function saveModules() {
     clipboard: document.getElementById('sw_clipboard').checked,
     running_apps: document.getElementById('sw_running_apps').checked,
     start_menu: document.getElementById('sw_start_menu').checked,
+    ai_quota: document.getElementById('sw_ai_quota').checked,
     auto_update: document.getElementById('sw_auto_update').checked,
     autostart: document.getElementById('sw_autostart').checked,
     open_on_start_with_devices: document.getElementById('sw_open_on_start').checked
@@ -755,6 +768,36 @@ async function removeDevice(id) {
     });
     if (r.ok) refreshStats();
   } catch (e) {}
+}
+
+function quotaColor(pct) {
+  if (pct === null || pct === undefined) return 'var(--accent)';
+  if (pct <= 20) return 'var(--danger)';
+  if (pct <= 50) return '#d29922';
+  return 'var(--ok)';
+}
+
+function renderQuota(q) {
+  const box = document.getElementById('quotaBox');
+  if (!q || !q.available || !q.groups || !q.groups.length) {
+    box.innerHTML = `<div class="app-sub">${esc((q && q.note) ? q.note : 'Нет данных лимитов')}</div>`;
+    return;
+  }
+  box.innerHTML = q.groups.map(g => {
+    const rows = g.buckets.map(b => {
+      const pct = b.remaining_pct !== null ? b.remaining_pct : 0;
+      const label = b.window === '5h' ? '5 часов' : (b.window === 'weekly' ? 'Неделя' : (b.window || b.id));
+      return `
+        <div style="margin-bottom:8px">
+          <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px">
+            <span>${esc(label)}: <b>${b.remaining_pct !== null ? pct + '%' : '--'}</b></span>
+            <span style="color:var(--muted)">сброс: ${esc(b.reset_in)}</span>
+          </div>
+          <div class="bar" style="margin-top:0"><div style="width:${Math.min(100, pct)}%;background:${quotaColor(pct)}"></div></div>
+        </div>`;
+    }).join('');
+    return `<div style="background:var(--inset);border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:8px"><div style="font-size:13px;font-weight:600;margin-bottom:8px">${esc(g.name)}</div>${rows}</div>`;
+  }).join('');
 }
 
 function renderRunning(running) {
@@ -925,10 +968,21 @@ async function refreshStats() {
     const d = await r.json();
     if (d.version) document.getElementById('verBadge').textContent = 'v' + d.version;
     if (d.modules) applyModulesUI(d.modules, d.auto_update, d.autostart, d.open_on_start_with_devices);
-    if (d.update && d.update.update_available) {
+    if (d.update && (d.update.update_available || d.update.status === 'downloading' || d.update.status === 'installing')) {
       document.getElementById('updateBanner').style.display = 'block';
       const stMap = { downloading: 'Скачивание...', installing: 'Установка и перезапуск...' };
-      document.getElementById('updateText').textContent = stMap[d.update.status] || (`Доступна версия v${d.update.latest_version}`);
+      const btn = document.getElementById('updateBtn');
+      if (d.update.status === 'error') {
+        document.getElementById('updateText').textContent = 'Ошибка обновления: ' + (d.update.error || 'повторите позже');
+        btn.disabled = false;
+        btn.textContent = 'Повторить';
+      } else {
+        document.getElementById('updateText').textContent = stMap[d.update.status] || (`Доступна версия v${d.update.latest_version}`);
+        if (d.update.status === 'downloading' || d.update.status === 'installing') {
+          btn.disabled = true;
+          btn.textContent = 'Обновление...';
+        }
+      }
     } else {
       document.getElementById('updateBanner').style.display = 'none';
     }
@@ -955,7 +1009,9 @@ async function refreshStats() {
       document.getElementById('netUp').textContent = fmtSpeed(d.net.up_bps || 0);
     }
 
+    if (d.quota) renderQuota(d.quota);
     if (d.running) renderRunning(d.running);
+    if (typeof d.monitor_on === 'boolean') updateMonitorBtn(d.monitor_on);
     renderDevices(d.devices || [], !!d.is_local);
     initShortcutHint(!!d.is_local);
 
@@ -1008,6 +1064,21 @@ function downloadScreenshot() {
   a.download = 'pc_screen_' + new Date().toISOString().slice(0,19).replace(/[:T]/g,'-') + '.' + lastShotExt;
   a.click();
 }
+let isMonitorOn = true;
+function updateMonitorBtn(on) {
+  isMonitorOn = !!on;
+  const btn = document.getElementById('monitorBtn');
+  const txt = document.getElementById('monitorBtnText');
+  btn.classList.toggle('btn-monitor-on', !isMonitorOn);
+  txt.textContent = isMonitorOn ? 'Выкл. монитор' : 'Вкл. монитор';
+}
+
+function toggleMonitor() {
+  const action = isMonitorOn ? 'monitor_off' : 'monitor_on';
+  updateMonitorBtn(!isMonitorOn);
+  sendPower(action);
+}
+
 function confirmShutdown() {
   const sec = parseInt(document.getElementById('shutdownDelay').value, 10) || 10;
   const label = sec >= 60 ? `${sec / 60} мин` : `${sec} сек`;
